@@ -84,7 +84,7 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
 
 ---
 
-## Phase 2：讓訊息處理邏輯可測試（不改變行為）
+## Phase 2：讓訊息處理邏輯可測試（不改變行為） [checkpoint: edd9c9a]
 
 目標：`handleMessage`、`handleInningOver`、`handleDisconnect` 可以被測試直接呼叫，現有行為（包含錯誤的比分）被測試固定。本 Phase 結束時，伺服器對外行為與 Phase 開始前完全相同。
 
