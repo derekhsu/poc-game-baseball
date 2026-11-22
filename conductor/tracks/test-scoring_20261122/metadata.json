@@ -1,0 +1,8 @@
+{
+  "track_id": "test-scoring_20261122",
+  "type": "bug",
+  "status": "new",
+  "created_at": "2026-11-22T00:19:58Z",
+  "updated_at": "2026-11-22T00:19:58Z",
+  "description": "測試基礎建設＋修正比分錯誤：為 server 建立測試框架並補上 gameEngine 測試，修正比分以角色為鍵、換局後勝負判定錯誤的問題。"
+}

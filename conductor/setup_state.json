@@ -1,0 +1,12 @@
+{
+  "project_type": "brownfield",
+  "created_at": "2026-11-22T00:19:58Z",
+  "last_successful_step": "complete",
+  "settings": {
+    "coverage_target": "80%",
+    "commit_strategy": "task",
+    "git_notes": true,
+    "parallel_agents": "worktree"
+  },
+  "code_styleguides": ["javascript", "html-css"]
+}
