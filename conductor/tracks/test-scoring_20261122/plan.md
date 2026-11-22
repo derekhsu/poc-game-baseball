@@ -80,7 +80,7 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
         - 門檻比對的是「all files」合計值，不是逐檔。spec NFR-1 要求三個模組各自不低於 80%，`npm run test:coverage` 無法單獨強制這一點，Phase 2 須逐列檢查報表。
         - 不加 `--test-coverage-exclude="test/**"` 時，報表同樣不含 `test/*.test.js`；該旗標保留不動。
         - 執行覆蓋率時沒有印出 ExperimentalWarning（spec 3.1 預期會有）。
-- [ ] Task: Conductor - User Manual Verification 'Phase 1：測試基礎建設與 gameEngine 特性測試' (Protocol in workflow.md)
+- [x] Task: Conductor - User Manual Verification 'Phase 1：測試基礎建設與 gameEngine 特性測試' (Protocol in workflow.md)
 
 ---
 
