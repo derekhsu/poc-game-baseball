@@ -191,13 +191,18 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
         - 本 task 的 29 個單元測試失敗中，15 個是只改鍵名的既有測試（`countUpdate` 輔助函式與行內的 `score`），14 個是改寫或新增的測試。新增的「非 0 同分為 `draw`」在實作前就通過，屬防護測試。
         - 端對端測試的 `seat` 斷言已在「測試：`room:created` 與 `game:ready` 帶有 `seat`」提前完成，本 task 只改比分與 `game:over`。
         - 斷線後第三個出局丟出 `TypeError` 的測試只改了 `score` 的鍵名，沒有加上 `battingSeat` 的斷言。
-- [ ] Task: 實作：以席位計分並修正勝負判定
+- [x] Task: 實作：以席位計分並修正勝負判定 [e7d7e1a]
     - 檔案：`server/gameEngine.js`、`server/messageHandler.js`
     - `gameEngine.js`：`initialCount` 的 `score` 改為 `{ host: 0, guest: 0 }`；`applyResult(count, outcome, battingSeat)` 在函式開頭驗證 `battingSeat`，不合法時丟出 `RangeError`，`hit` 時 `next.score[battingSeat] += 1`；新增並 export `determineWinner(score)`。三個函式補上 JSDoc。
     - `messageHandler.js`：`resolvePitch` 呼叫 `applyResult(room.count, outcome, room.battingSeat)`；`handleInningOver` 換局時在交換角色的同一段程式反轉 `room.battingSeat`；比賽結束時以 `determineWinner(room.count.score)` 取代行內判定。
     - `gameEngine.js` 不得引用 `ws` 或 `room.js`，不得修改傳入的物件。
     - `gameEngine.js` 與 `messageHandler.js` 必須在同一個提交內一起修改：`count.score` 會原樣送上線路，分開提交會讓測試套件在中間狀態失敗。
     - `cd server && npm test` 全數通過；`cd server && npm run test:coverage` 以 0 結束。
+    - **實測紀錄（2026-11-22，Node.js v26.13.1）：**
+        - `npm test`：205 個測試全數通過，以 0 結束；連續執行 5 次皆通過，每次結束後沒有殘存的 `node index.js` 行程。
+        - `npm run test:coverage`：以 0 結束。逐列檢查：`gameEngine.js`、`messageHandler.js`、`room.js` 的 line / branch / function 皆為 100.00%。
+        - 以真正的伺服器走一場 guest 1 分、host 2 分的比賽，`game:over` 為 `{"winner":"host","score":{"host":2,"guest":1}}`。
+        - `battingSeat` 的反轉放在交換 `room.pitcher` / `room.batter` 之後、設定 `_role` 之前。Phase 2 固定的缺陷（斷線後第三個出局丟出 `TypeError`）行為不變；丟出例外時 `battingSeat` 已是 `'host'`，與已改為 `'bottom'` 的 `half` 一致。固定該缺陷的測試沒有斷言 `battingSeat`。
 - [ ] Task: Conductor - User Manual Verification 'Phase 3：伺服器改以席位計分' (Protocol in workflow.md)
     - 手動驗證範圍：`cd server && npm run test:coverage` 的輸出，以及端對端測試中 `game:over` 的內容。兩個分頁的對戰驗證留到 Phase 4。
 
