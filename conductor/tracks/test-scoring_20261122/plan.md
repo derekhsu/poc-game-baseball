@@ -52,14 +52,14 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
     - 新增 `scripts["test:coverage"]`：`node --test --experimental-test-coverage --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 --test-coverage-exclude="test/**" "test/**/*.test.js"`。
     - 新增 `"engines": { "node": ">=22.12.0" }`。
     - 確認 `cd server && npm test` 以 0 結束，且沒有執行到 `node_modules` 內的測試檔。
-- [~] Task: 特性測試：`initialCount` 與 `resolveAtBat`
+- [x] Task: 特性測試：`initialCount` 與 `resolveAtBat` [946d717]
     - 檔案：`server/test/gameEngine.test.js`
     - `initialCount`：每次呼叫回傳新的物件，修改回傳值不影響下一次呼叫的結果。
     - `resolveAtBat` 未揮棒（`swing` 為 `null`）：好球帶中央為 `strike` / `STRIKE!`；`targetX` 為 `1` 與 `-1`、`targetY` 為 `1` 與 `-1` 時為 `strike`；`targetX` 為 `1.01` 或 `targetY` 為 `-1.01` 時為 `ball` / `BALL`。
     - `resolveAtBat` 揮棒：`timing: 1.0` 且 `directionX` 等於 `targetX` 為 `hit` / `HIT!`；`timing: 1.0` 且方向偏差 `0.5` 為 `foul` / `FOUL`；`timing: 1.4` 且方向正確為 `foul`；`timing: 1.6` 為 `strike`；`timing: 0.4` 為 `strike`；對好球帶外的球（`targetX: 1.5`）以 `timing: 1.6` 揮棒為 `strike`。
     - 門檻附近的數值請避開浮點誤差，用 `0.39` / `0.41`、`1.29` / `1.31`，不要用剛好等於門檻的值。
     - 依執行規則 2 做改壞確認。
-- [ ] Task: 特性測試：`applyResult`
+- [~] Task: 特性測試：`applyResult`
     - 檔案：`server/test/gameEngine.test.js`
     - 壞球：0→1、2→3 且 `event` 為 `null`；第四個壞球 `event` 為 `walk`，`balls` 與 `strikes` 歸零，`outs` 與 `score` 不變。
     - 好球：0→1 且 `event` 為 `null`；第三個好球 `event` 為 `out`，`strikes` 與 `balls` 歸零，`outs` 加 1；`outs` 為 2 時的第三個好球 `event` 為 `inning_over` 且 `outs` 為 3。
