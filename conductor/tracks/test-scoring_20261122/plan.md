@@ -44,7 +44,7 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
     - 更新「測試與品質工具」表：測試框架為 `node:test` + `node:assert/strict`，覆蓋率工具為 `--experimental-test-coverage`，門檻 80%。
     - 更新「伺服器」表：Node.js 版本需求為 `>=22.12.0`，並說明原因（nanoid 6 為純 ESM，以 `require` 載入）。
     - 加上日期註記（2026-11-22）。此 task 必須先於下一個 task 完成（workflow Guiding Principle 2）。
-- [~] Task: 設定 `server/package.json` 的測試 script 與 `engines`
+- [x] Task: 設定 `server/package.json` 的測試 script 與 `engines` [d41201d]
     - 檔案：`server/package.json`、`server/test/gameEngine.test.js`（新增）
     - 先確認現況：`cd server && npm test` 以非 0 結束（佔位指令）。
     - 新增 `server/test/gameEngine.test.js`，只放一個測試：`initialCount()` 回傳 `{ strikes: 0, balls: 0, outs: 0, score: { pitcher: 0, batter: 0 } }`。
@@ -52,7 +52,7 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
     - 新增 `scripts["test:coverage"]`：`node --test --experimental-test-coverage --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 --test-coverage-exclude="test/**" "test/**/*.test.js"`。
     - 新增 `"engines": { "node": ">=22.12.0" }`。
     - 確認 `cd server && npm test` 以 0 結束，且沒有執行到 `node_modules` 內的測試檔。
-- [ ] Task: 特性測試：`initialCount` 與 `resolveAtBat`
+- [~] Task: 特性測試：`initialCount` 與 `resolveAtBat`
     - 檔案：`server/test/gameEngine.test.js`
     - `initialCount`：每次呼叫回傳新的物件，修改回傳值不影響下一次呼叫的結果。
     - `resolveAtBat` 未揮棒（`swing` 為 `null`）：好球帶中央為 `strike` / `STRIKE!`；`targetX` 為 `1` 與 `-1`、`targetY` 為 `1` 與 `-1` 時為 `strike`；`targetX` 為 `1.01` 或 `targetY` 為 `-1.01` 時為 `ball` / `BALL`。
