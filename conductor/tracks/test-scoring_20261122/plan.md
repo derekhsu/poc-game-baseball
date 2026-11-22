@@ -142,11 +142,12 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
 
 目標：比分以 `host` / `guest` 為鍵，`game:over` 的 `winner` 與 `score` 正確，通訊協定依 spec 3.4 更新。本 Phase 的手動驗證只驗伺服器輸出；用戶端畫面在 Phase 4 完成前會顯示空白比分，屬預期。
 
-- [ ] Task: 測試：`room.js` 指定席位與打擊方
+- [x] Task: 測試：`room.js` 指定席位與打擊方 [44ad2b0]
     - 檔案：`server/test/room.test.js`
     - `createRoom`：傳入的連線 `_seat` 為 `'host'`；`room.battingSeat` 為 `'guest'`。
     - `joinRoom`：加入的連線 `_seat` 為 `'guest'`；加入失敗時不設定 `_seat`。
     - 確認新測試失敗。
+    - **實測紀錄（2026-11-22）：** 新增 5 個測試，提交時 4 個失敗（`undefined` 不等於 `'host'` / `'guest'`）。「代碼不存在時不設定 `_seat`」是防護測試，實作前就通過；在下一個 task 以改壞確認。
 - [ ] Task: 實作：`room.js` 指定席位與打擊方
     - 檔案：`server/room.js`
     - `createRoom` 設定 `pitcherWs._seat = 'host'` 與 `room.battingSeat = 'guest'`；`joinRoom` 設定 `batterWs._seat = 'guest'`。
