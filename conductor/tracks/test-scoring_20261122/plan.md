@@ -255,13 +255,18 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
         - 各 handler 讀取的 `msg` 欄位都在伺服器實際送出的鍵之內（`room:error` 本次未觸發，欄位 `error` 以 `server/messageHandler.js` 的原始碼確認）。伺服器行程已結束，沒有殘存行程，8080 未被佔用。
         - 這項檢查只涵蓋狀態與選取函式，不含 React 的實際畫面；畫面仍須以兩個分頁手動驗證。
         - 同一項檢查觀察到的既有問題（未處理）：斷線後不重新整理再開一場時，`inningHalf` 仍是上一場的值（比分板顯示 ▼），直到換局才更新。
-- [ ] Task: 文件：同步 `AGENTS.md` 與 `conductor/product.md`
+- [x] Task: 文件：同步 `AGENTS.md` 與 `conductor/product.md` [4958212]
     - 檔案：`AGENTS.md`、`conductor/product.md`
     - `AGENTS.md`「專案結構」：加入 `server/messageHandler.js` 與 `server/test/`，修正 `server/index.js` 的說明，加入 `client/src/store/scoreSelectors.js`。
     - `AGENTS.md`「指令」：加入 `cd server && npm test` 與 `cd server && npm run test:coverage`；改寫「目前沒有測試」那一條，說明伺服器有測試、用戶端仍以建置加手動對戰驗證。
     - `AGENTS.md` 訊息表：依 spec 3.4 更新 `room:created`、`game:ready`、`count:update`、`inning:switch`、`game:over`；說明 `score` 為 `{ host, guest }`、`winner` 為 `host` / `guest` / `draw`；把「`handleMessage` 在 `server/index.js`」改為 `server/messageHandler.js`。
     - `AGENTS.md`「已知問題」：移除「比分以角色為鍵」那一條；新增一段說明席位與角色的差別。
     - `conductor/product.md`「目前狀態」：移除「比分以角色為鍵，換局後勝負判定不正確」；把「沒有任何自動化測試」改為「用戶端沒有自動化測試」。
+    - **紀錄與偏差（2026-11-22）：**
+        - `AGENTS.md` 先前從未進版控，本 task 的提交加入的是整個檔案。
+        - 「席位與角色的差別」放在「已知問題與注意事項」的第一條；訊息表下方另有一句說明 `score` 與 `winner` 的格式。
+        - 超出上列條目的內容：`gameEngine.js` 的說明補上 `determineWinner`；「已知問題」新增 Phase 2 發現的缺陷（上半局斷線後第三個出局丟出 `TypeError`）；覆蓋率門檻寫明比對的是「all files」合計值。
+        - 未更動：「慣例」一節的「方便日後補測試」字樣。
 - [ ] Task: Conductor - User Manual Verification 'Phase 4：用戶端改以席位顯示比分並同步文件' (Protocol in workflow.md)
     - 手動驗證至少包含以下兩場，啟動方式為 `cd server && node index.js` 與 `cd client && npm run dev`，開兩個瀏覽器分頁：
     - 第一場：上半局加入方得 2 分、下半局建立方得 1 分。預期換局後雙方比分板的「你 / 對手」數值不對調；結束時加入方看到「你贏了！」與「你 2 — 1 對手」，建立方看到「你輸了」與「你 1 — 2 對手」。
