@@ -130,7 +130,7 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
         - `npm run test:coverage`：137 個測試通過，以 0 結束。逐列檢查：`gameEngine.js`、`messageHandler.js`、`room.js` 的 line / branch / function 皆為 100.00%。報表不含 `server/index.js`、`server/test/helpers/` 與 `node_modules`，排除樣式不需要調整。
         - `winner: 'pitcher'` 的分支經由訊息流程走不到（`score.pitcher` 永遠是 0），測試以直接呼叫 `handleInningOver` 固定它。
         - 讀程式碼時發現的現有缺陷（本 track 不修，已用測試固定）：上半局有一方斷線後，留下的一方若讓第三個出局成立，`handleInningOver` 交換角色後會對 `null` 設定 `_role` 而丟出 `TypeError`；`half`、計數與角色已被改掉，`inning:switch` 不會送出。在真正的伺服器上，例外會被 `server/index.js` 的 `try/catch` 接住並印成 `Invalid message`。Phase 3 在同一段程式反轉 `battingSeat` 時須留意這個測試。
-- [ ] Task: 重構：合併 `swing:attempt` 與 `pitch:no_swing` 的重複邏輯
+- [x] Task: 重構：合併 `swing:attempt` 與 `pitch:no_swing` 的重複邏輯 [ee93a3d]
     - 檔案：`server/messageHandler.js`
     - 兩個 `case` 除了 `swing` 的值以外完全相同。抽成同一個檔案內的函式 `resolvePitch(room, swing)`，兩個 `case` 改為呼叫它。Phase 3 的修正因此只需要改一處。
     - 不改變行為：`cd server && npm test` 的所有測試不經修改就通過。
