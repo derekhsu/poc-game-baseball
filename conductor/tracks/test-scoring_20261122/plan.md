@@ -234,7 +234,7 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
         - `npm run build` 成功。
         - 偏差：`game:ready` 另外呼叫 `store.setScore({ host: 0, guest: 0 })` 與 `store.setWinner(null)`。`opponent:disconnected` 只把 `gamePhase` 設回 `lobby`，store 沒有重置路徑；玩家不重新整理就再開一場時，上一場的比分會留在比分板上，直到第一個 `count:update`。`game:ready` 是進入 `playing` 的唯一入口，所以在這裡用既有的 setter 重置，沒有新增 store 的 action。`seat` 由 `room:created` 與 `game:ready` 覆寫，不需另外重置。
         - 既有問題（未處理）：`count`、`inningHalf`、`gameState`、`incomingPitch` 在新比賽開始時同樣不會重置。
-- [ ] Task: 實作：`ScoreBoard.jsx` 顯示「你 / 對手」
+- [x] Task: 實作：`ScoreBoard.jsx` 顯示「你 / 對手」 [c668251]
     - 檔案：`client/src/components/ScoreBoard.jsx`
     - 從 store 取出 `seat`，用 `getMyScore` / `getOpponentScore` 取值。
     - 比分欄位改為「你」與「對手」；原本標為「你」的角色圖示欄位改標為「角色」。
