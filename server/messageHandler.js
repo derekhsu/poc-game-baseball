@@ -1,6 +1,6 @@
 // server/messageHandler.js
 const { createRoom, joinRoom, getRoomByWs, removePlayer, broadcast, sendTo } = require('./room');
-const { resolveAtBat, applyResult } = require('./gameEngine');
+const { resolveAtBat, applyResult, determineWinner } = require('./gameEngine');
 
 function handleMessage(ws, msg) {
   switch (msg.type) {
@@ -61,7 +61,7 @@ function handleMessage(ws, msg) {
 function resolvePitch(room, swing) {
   const pitch = room.currentPitch;
   const { outcome, label } = resolveAtBat(pitch, swing);
-  const { count, event } = applyResult(room.count, outcome);
+  const { count, event } = applyResult(room.count, outcome, room.battingSeat);
   room.count = count;
   room.state = 'pitcher_turn';
 
@@ -86,6 +86,8 @@ function handleInningOver(room) {
     const tmp = room.pitcher;
     room.pitcher = room.batter;
     room.batter = tmp;
+    // 打擊方的席位跟著角色一起反轉；比分以席位為鍵，score 本身不動
+    room.battingSeat = room.battingSeat === 'host' ? 'guest' : 'host';
     room.pitcher._role = 'pitcher';
     room.batter._role = 'batter';
     room.state = 'pitcher_turn';
@@ -94,10 +96,7 @@ function handleInningOver(room) {
     // 遊戲結束
     room.state = 'game_over';
     const score = room.count.score;
-    const winner = score.pitcher > score.batter ? 'pitcher'
-      : score.batter > score.pitcher ? 'batter'
-      : 'draw';
-    broadcast(room, 'game:over', { winner, score });
+    broadcast(room, 'game:over', { winner: determineWinner(score), score });
   }
 }
 
