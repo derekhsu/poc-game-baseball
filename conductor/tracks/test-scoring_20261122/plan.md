@@ -118,7 +118,7 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
     - `swing:attempt` 與 `pitch:no_swing`：狀態為 `ball_in_flight` 時雙方依序收到 `hit:result` 與 `count:update`，房間狀態回到 `pitcher_turn`；狀態不符時被忽略。
     - 未知的 `type` 不丟出例外、不送出訊息。
     - 依執行規則 2 做改壞確認。
-- [ ] Task: 特性測試：`messageHandler.js` 的換局、結束與斷線
+- [x] Task: 特性測試：`messageHandler.js` 的換局、結束與斷線 [ef21e53]
     - 檔案：`server/test/messageHandler.test.js`
     - 上半局第三個出局：`half` 變為 `bottom`；`room.pitcher` 與 `room.batter` 交換，兩個連線的 `_role` 跟著更新；`outs`、`strikes`、`balls` 歸零；房間狀態為 `pitcher_turn`；雙方收到 `inning:switch`，帶 `half: 'bottom'` 與 `score`。
     - 下半局第三個出局：房間狀態為 `game_over`；雙方收到 `game:over`。
@@ -126,6 +126,10 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
     - `handleDisconnect`：一方斷線時另一方收到 `opponent:disconnected`；連線不屬於任何房間時不丟出例外；房間只有一人時斷線不送出訊息。
     - 執行 `cd server && npm run test:coverage`，確認 `gameEngine.js`、`room.js`、`messageHandler.js` 三項覆蓋率皆不低於 80%。
     - 依執行規則 2 做改壞確認。
+    - **實測紀錄與發現（2026-11-22，Node.js v26.13.1）：**
+        - `npm run test:coverage`：137 個測試通過，以 0 結束。逐列檢查：`gameEngine.js`、`messageHandler.js`、`room.js` 的 line / branch / function 皆為 100.00%。報表不含 `server/index.js`、`server/test/helpers/` 與 `node_modules`，排除樣式不需要調整。
+        - `winner: 'pitcher'` 的分支經由訊息流程走不到（`score.pitcher` 永遠是 0），測試以直接呼叫 `handleInningOver` 固定它。
+        - 讀程式碼時發現的現有缺陷（本 track 不修，已用測試固定）：上半局有一方斷線後，留下的一方若讓第三個出局成立，`handleInningOver` 交換角色後會對 `null` 設定 `_role` 而丟出 `TypeError`；`half`、計數與角色已被改掉，`inning:switch` 不會送出。在真正的伺服器上，例外會被 `server/index.js` 的 `try/catch` 接住並印成 `Invalid message`。Phase 3 在同一段程式反轉 `battingSeat` 時須留意這個測試。
 - [ ] Task: 重構：合併 `swing:attempt` 與 `pitch:no_swing` 的重複邏輯
     - 檔案：`server/messageHandler.js`
     - 兩個 `case` 除了 `swing` 的值以外完全相同。抽成同一個檔案內的函式 `resolvePitch(room, swing)`，兩個 `case` 改為呼叫它。Phase 3 的修正因此只需要改一處。
