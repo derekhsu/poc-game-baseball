@@ -4,6 +4,10 @@ const { initialCount } = require('./gameEngine');
 
 const rooms = new Map();
 
+// 席位（seat）與角色（role）是兩回事：
+// - 席位：'host'（建立房間的一方）或 'guest'（加入的一方），存在連線的 _seat，房間存續期間不變。
+// - 角色：'pitcher' 或 'batter'，存在連線的 _role 與 room.pitcher / room.batter，每半局交換。
+// 比分一律以席位為鍵。
 function createRoom(pitcherWs) {
   const id = nanoid(6).toUpperCase();
   const room = {
@@ -14,10 +18,14 @@ function createRoom(pitcherWs) {
     count: initialCount(),
     currentPitch: null,
     half: 'top', // top = 投手先守，bottom = 換攻守
+    // 目前打擊方的席位（'host' | 'guest'）。建立方先投球，所以從 'guest' 開始，換局時反轉。
+    // 存成明確的資料而不從 room.batter._seat 推導，因為玩家斷線後 room.batter 可能是 null。
+    battingSeat: 'guest',
   };
   rooms.set(id, room);
   pitcherWs._roomId = id;
   pitcherWs._role = 'pitcher';
+  pitcherWs._seat = 'host';
   return room;
 }
 
@@ -28,6 +36,7 @@ function joinRoom(roomId, batterWs) {
   room.batter = batterWs;
   batterWs._roomId = roomId;
   batterWs._role = 'batter';
+  batterWs._seat = 'guest';
   room.state = 'pitcher_turn';
   return { room };
 }
