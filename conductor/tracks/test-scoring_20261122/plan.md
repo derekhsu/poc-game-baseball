@@ -33,12 +33,13 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
 
 目標：`server/` 有可執行的測試與覆蓋率指令，`gameEngine.js` 的現有行為被測試固定。本 Phase 不修改 `server/gameEngine.js`、`server/room.js`、`server/index.js`。
 
-- [ ] Task: 驗證 Node.js 版本與測試旗標
+- [x] Task: 驗證 Node.js 版本與測試旗標
     - 執行 `node --version`，確認不低於 22.12.0。
     - 執行 `node --help | grep test-coverage`，確認有 `--test-coverage-lines`、`--test-coverage-branches`、`--test-coverage-functions`、`--test-coverage-exclude`。
     - 任一項不成立時停止，回報實際版本，等使用者決定（見 spec 3.1 的退路）。
     - 把實際版本記錄在本 task 下方。本 task 不修改檔案，不需要提交。
-- [ ] Task: 文件：在 `conductor/tech-stack.md` 記錄測試工具選型
+    - **驗證結果（2026-11-22）：** `node --version` 為 `v26.13.1`，不低於 22.12.0。`node --help | grep test-coverage` 列出 `--experimental-test-coverage`、`--test-coverage-lines`、`--test-coverage-branches`、`--test-coverage-functions`、`--test-coverage-exclude`，四個必要旗標皆存在（另有 `--test-coverage-include`、`--test-coverage-include-all`，本 track 未使用）。旗標的實際行為（排除樣式、門檻、測試 glob）在後續 task 以實際執行確認。
+- [~] Task: 文件：在 `conductor/tech-stack.md` 記錄測試工具選型
     - 檔案：`conductor/tech-stack.md`
     - 更新「測試與品質工具」表：測試框架為 `node:test` + `node:assert/strict`，覆蓋率工具為 `--experimental-test-coverage`，門檻 80%。
     - 更新「伺服器」表：Node.js 版本需求為 `>=22.12.0`，並說明原因（nanoid 6 為純 ESM，以 `require` 載入）。
