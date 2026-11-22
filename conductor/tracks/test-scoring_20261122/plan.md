@@ -138,7 +138,7 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
 
 ---
 
-## Phase 3：伺服器改以席位計分
+## Phase 3：伺服器改以席位計分 [checkpoint: f4ac3eb]
 
 目標：比分以 `host` / `guest` 為鍵，`game:over` 的 `winner` 與 `score` 正確，通訊協定依 spec 3.4 更新。本 Phase 的手動驗證只驗伺服器輸出；用戶端畫面在 Phase 4 完成前會顯示空白比分，屬預期。
 
