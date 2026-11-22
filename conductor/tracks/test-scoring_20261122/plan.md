@@ -134,7 +134,7 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
     - 檔案：`server/messageHandler.js`
     - 兩個 `case` 除了 `swing` 的值以外完全相同。抽成同一個檔案內的函式 `resolvePitch(room, swing)`，兩個 `case` 改為呼叫它。Phase 3 的修正因此只需要改一處。
     - 不改變行為：`cd server && npm test` 的所有測試不經修改就通過。
-- [ ] Task: Conductor - User Manual Verification 'Phase 2：讓訊息處理邏輯可測試（不改變行為）' (Protocol in workflow.md)
+- [x] Task: Conductor - User Manual Verification 'Phase 2：讓訊息處理邏輯可測試（不改變行為）' (Protocol in workflow.md)
 
 ---
 
