@@ -214,11 +214,15 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
 
 本 Phase 沒有自動化測試：使用者已於 2026-11-22 同意豁免 workflow 的 TDD 循環與 Phase Completion Protocol 步驟 2.3（見 spec 9.1）。每個 task 的驗證方式是 `cd client && npm run build` 成功；整體行為在 Phase 結尾以兩個分頁手動驗證。
 
-- [ ] Task: 實作：store 新增 `seat` 與 `winner`，並新增比分選取函式
+- [x] Task: 實作：store 新增 `seat` 與 `winner`，並新增比分選取函式 [3e274e3]
     - 檔案：`client/src/store/useGameStore.js`、`client/src/store/scoreSelectors.js`（新增）
     - `useGameStore.js`：新增 `seat: null`、`winner: null`、`setSeat`、`setWinner`；`score` 初始值改為 `{ host: 0, guest: 0 }`；更新欄位註解。`setRoom` 的簽章不變。
     - `scoreSelectors.js`：不引用 React 與 zustand 的純函式。`getOpponentSeat(seat)`；`getMyScore(score, seat)`；`getOpponentScore(score, seat)`；`getMatchResult(winner, seat)` 回傳 `'win'`、`'lose'` 或 `'draw'`。`seat` 為 `null` 時分數回傳 `0`。補上 JSDoc。
     - `cd client && npm run build` 成功。
+    - **實測紀錄與偏差（2026-11-22）：**
+        - `npm run build` 成功，只有既有的 chunk 大於 500 kB 警告。
+        - 以版控外的一次性 `node` 腳本實際呼叫四個函式：`getMatchResult` 的席位 × `winner` 全部組合、分數函式對 `host` / `guest` / `null`，結果皆符合預期。
+        - plan 沒有規定 `winner` 或 `seat` 無法辨識（`null`、舊協定的 `'batter'` 等）時 `getMatchResult` 的回傳值；實作回傳 `'draw'`，不會誤判為勝或負。
 - [ ] Task: 實作：`socket.js` 處理 `seat`、新的 `score` 與 `winner`
     - 檔案：`client/src/socket.js`
     - `room:created` 與 `game:ready`：呼叫 `store.setSeat(msg.seat)`。
