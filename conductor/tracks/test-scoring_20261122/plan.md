@@ -59,7 +59,7 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
     - `resolveAtBat` 揮棒：`timing: 1.0` 且 `directionX` 等於 `targetX` 為 `hit` / `HIT!`；`timing: 1.0` 且方向偏差 `0.5` 為 `foul` / `FOUL`；`timing: 1.4` 且方向正確為 `foul`；`timing: 1.6` 為 `strike`；`timing: 0.4` 為 `strike`；對好球帶外的球（`targetX: 1.5`）以 `timing: 1.6` 揮棒為 `strike`。
     - 門檻附近的數值請避開浮點誤差，用 `0.39` / `0.41`、`1.29` / `1.31`，不要用剛好等於門檻的值。
     - 依執行規則 2 做改壞確認。
-- [~] Task: 特性測試：`applyResult`
+- [x] Task: 特性測試：`applyResult` [a3ba6d5]
     - 檔案：`server/test/gameEngine.test.js`
     - 壞球：0→1、2→3 且 `event` 為 `null`；第四個壞球 `event` 為 `walk`，`balls` 與 `strikes` 歸零，`outs` 與 `score` 不變。
     - 好球：0→1 且 `event` 為 `null`；第三個好球 `event` 為 `out`，`strikes` 與 `balls` 歸零，`outs` 加 1；`outs` 為 2 時的第三個好球 `event` 為 `inning_over` 且 `outs` 為 3。
@@ -68,7 +68,7 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
     - 未知的 `outcome`（例如 `'bunt'`）：計數不變，`event` 為 `null`。
     - 不可變性：以深度凍結的 `count` 呼叫各種 `outcome` 不會丟出例外；回傳的 `count` 與 `count.score` 不是輸入的同一個物件。
     - 依執行規則 2 做改壞確認。
-- [ ] Task: 驗證覆蓋率門檻，並在 `conductor/workflow.md` 寫入實際指令
+- [~] Task: 驗證覆蓋率門檻，並在 `conductor/workflow.md` 寫入實際指令
     - 檔案：`conductor/workflow.md`
     - 執行 `cd server && npm run test:coverage`，確認印出各檔案的 line / branch / function 百分比，`gameEngine.js` 三項皆不低於 80%，行程以 0 結束。
     - 確認門檻有效：暫時把 `--test-coverage-lines` 改為 `101`，確認行程以非 0 結束，再還原。
