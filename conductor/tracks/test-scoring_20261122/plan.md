@@ -182,7 +182,7 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
 
 目標：兩位玩家在比賽中與結束畫面都看到正確的「你 / 對手」比分與勝負；文件與實作一致。
 
-本 Phase 沒有自動化測試（見 spec 9.1，需使用者同意豁免 workflow 的 TDD 循環與 Phase Completion Protocol 步驟 2.3）。每個 task 的驗證方式是 `cd client && npm run build` 成功；整體行為在 Phase 結尾以兩個分頁手動驗證。若使用者不同意豁免，在第一個 task 之前加入「在 `client/` 以 `node --test` 測試 `client/src/store/scoreSelectors.js`」的 task，其餘不變。
+本 Phase 沒有自動化測試：使用者已於 2026-11-22 同意豁免 workflow 的 TDD 循環與 Phase Completion Protocol 步驟 2.3（見 spec 9.1）。每個 task 的驗證方式是 `cd client && npm run build` 成功；整體行為在 Phase 結尾以兩個分頁手動驗證。
 
 - [ ] Task: 實作：store 新增 `seat` 與 `winner`，並新增比分選取函式
     - 檔案：`client/src/store/useGameStore.js`、`client/src/store/scoreSelectors.js`（新增）

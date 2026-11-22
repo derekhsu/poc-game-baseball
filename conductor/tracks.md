@@ -4,7 +4,7 @@
 
 ---
 
-## [ ] Track: 測試基礎建設＋修正比分錯誤
+## [~] Track: 測試基礎建設＋修正比分錯誤
 
 *ID: `test-scoring_20261122`*
 *Link: [./tracks/test-scoring_20261122/](./tracks/test-scoring_20261122/)*
