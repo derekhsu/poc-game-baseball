@@ -69,6 +69,20 @@ describe('createRoom', () => {
     assert.equal(ws._role, 'pitcher');
   });
 
+  it("傳入的連線 _seat 為 'host'（建立房間的一方）", () => {
+    const ws = createFakeWs();
+
+    createRoom(ws);
+
+    assert.equal(ws._seat, 'host');
+  });
+
+  it("room.battingSeat 為 'guest'：建立方先投球，加入方先打擊", () => {
+    const room = createRoom(createFakeWs());
+
+    assert.equal(room.battingSeat, 'guest');
+  });
+
   it('不會送出任何訊息', () => {
     const ws = createFakeWs();
 
@@ -124,6 +138,34 @@ describe('joinRoom', () => {
     assert.equal(batter._role, 'batter');
     assert.equal(batter._roomId, room.id);
     assert.equal(room.state, 'pitcher_turn');
+  });
+
+  it("成功時加入的連線 _seat 為 'guest'，建立方的 _seat 仍為 'host'，battingSeat 不變", () => {
+    const { room, pitcher, batter } = createFullRoom();
+
+    assert.equal(batter._seat, 'guest');
+    assert.equal(pitcher._seat, 'host');
+    assert.equal(room.battingSeat, 'guest');
+  });
+
+  // 防護用的測試：加入失敗時本來就不該碰連線，實作前就會通過
+  it('代碼不存在時不設定連線的 _seat', () => {
+    const ws = createFakeWs();
+
+    joinRoom('NO_SUCH_ROOM', ws);
+
+    assert.equal(ws._seat, undefined);
+  });
+
+  it('房間已滿時不設定被拒絕連線的 _seat，房內雙方的 _seat 不變', () => {
+    const { room, pitcher, batter } = createFullRoom();
+    const third = createFakeWs();
+
+    joinRoom(room.id, third);
+
+    assert.equal(third._seat, undefined);
+    assert.equal(pitcher._seat, 'host');
+    assert.equal(batter._seat, 'guest');
   });
 
   it('不會送出任何訊息', () => {
