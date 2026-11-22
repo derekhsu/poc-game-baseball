@@ -267,7 +267,7 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
         - 「席位與角色的差別」放在「已知問題與注意事項」的第一條；訊息表下方另有一句說明 `score` 與 `winner` 的格式。
         - 超出上列條目的內容：`gameEngine.js` 的說明補上 `determineWinner`；「已知問題」新增 Phase 2 發現的缺陷（上半局斷線後第三個出局丟出 `TypeError`）；覆蓋率門檻寫明比對的是「all files」合計值。
         - 未更動：「慣例」一節的「方便日後補測試」字樣。
-- [ ] Task: Conductor - User Manual Verification 'Phase 4：用戶端改以席位顯示比分並同步文件' (Protocol in workflow.md)
+- [x] Task: Conductor - User Manual Verification 'Phase 4：用戶端改以席位顯示比分並同步文件' (Protocol in workflow.md)
     - 手動驗證至少包含以下兩場，啟動方式為 `cd server && node index.js` 與 `cd client && npm run dev`，開兩個瀏覽器分頁：
     - 第一場：上半局加入方得 2 分、下半局建立方得 1 分。預期換局後雙方比分板的「你 / 對手」數值不對調；結束時加入方看到「你贏了！」與「你 2 — 1 對手」，建立方看到「你輸了」與「你 1 — 2 對手」。
     - 第二場：雙方都不得分。預期雙方都看到「平局」與「你 0 — 0 對手」。
