@@ -166,7 +166,7 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
     - 檔案：`server/messageHandler.js`
     - `seat` 取自連線的 `_seat`，不寫死字串。
     - `cd server && npm test` 全數通過。
-- [ ] Task: 測試：`gameEngine.js` 以席位計分與 `determineWinner`
+- [x] Task: 測試：`gameEngine.js` 以席位計分與 `determineWinner` [aa6b52f]
     - 檔案：`server/test/gameEngine.test.js`
     - 改寫 `initialCount` 的測試：`score` 為 `{ host: 0, guest: 0 }`。
     - 改寫 `applyResult` 的安打測試：`applyResult(count, 'hit', 'guest')` 只讓 `score.guest` 加 1；`applyResult(count, 'hit', 'host')` 只讓 `score.host` 加 1。
@@ -174,6 +174,10 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
     - 其餘 `applyResult` 測試補上第三個參數，預期結果不變；不可變性測試保留。
     - 新增 `determineWinner`：`{ host: 2, guest: 1 }` 為 `'host'`；`{ host: 1, guest: 2 }` 為 `'guest'`；`{ host: 1, guest: 1 }` 與 `{ host: 0, guest: 0 }` 為 `'draw'`。
     - 確認改寫與新增的測試失敗。
+    - **實測紀錄與偏差（2026-11-22）：**
+        - 提交時 196 個測試中 53 個失敗：`initialCount` 與安打的 `deepEqual` 6 個、缺少 `RangeError` 42 個、`determineWinner is not a function` 5 個。只補上第三個參數的既有測試全數通過。
+        - 不合法的 `battingSeat` 除了 plan 列的三個值，另外涵蓋 `null`、`''`、`'HOST'`、`'toString'`、`'__proto__'`，且對 5 種 `outcome` 都驗證（驗證在函式開頭，與 `outcome` 無關）。
+        - 偏差：本 task 另外修改了 `server/test/room.test.js` 的一行。該檔有一個既有測試斷言 `room.count.score` 為 `{ pitcher: 0, batter: 0 }`，Phase 3 沒有 task 列出要改它；不改的話合併的實作 task 無法全數通過。只改鍵名。
 - [ ] Task: 測試：`messageHandler.js` 的比分歸屬與勝負判定
     - 檔案：`server/test/messageHandler.test.js`、`server/test/server.e2e.test.js`
     - `count:update` 的 `score` 只有 `host` 與 `guest` 兩個鍵。
