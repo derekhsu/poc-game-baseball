@@ -101,7 +101,7 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
     - `server/index.js` 只保留：讀取 `PORT`、建立 `WebSocketServer`、啟動訊息、`connection` / `message` / `close` 的接線與 JSON 解析的 `try/catch`。
     - 確認 `server/test/server.e2e.test.js` 不經修改就通過。
     - 確認 `node -e "require('./messageHandler')"` 在 `server/` 下執行後立即結束、不佔用連接埠。
-- [ ] Task: 特性測試：`room.js`
+- [x] Task: 特性測試：`room.js` [9c69c62]
     - 檔案：`server/test/helpers/fakeWs.js`（新增）、`server/test/room.test.js`（新增）
     - `helpers/fakeWs.js`：建立假的連線物件，有 `readyState`（預設 `1`）、`send(raw)`（把 `JSON.parse(raw)` 存進 `sent` 陣列），以及取出最後一則或某個 `type` 的訊息的輔助函式。
     - `createRoom`：房間代碼為 6 個字元且全為大寫；`state` 為 `waiting`；`half` 為 `top`；`pitcher` 是傳入的連線、`batter` 為 `null`；連線的 `_roomId` 與 `_role` 被設定。
