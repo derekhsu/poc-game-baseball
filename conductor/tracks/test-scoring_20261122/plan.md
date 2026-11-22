@@ -240,12 +240,21 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
     - 比分欄位改為「你」與「對手」；原本標為「你」的角色圖示欄位改標為「角色」。
     - 樣式、色碼與版面不變。
     - `cd client && npm run build` 成功。
-- [ ] Task: 實作：`GameOver.jsx` 依伺服器的 `winner` 顯示勝負
+- [x] Task: 實作：`GameOver.jsx` 依伺服器的 `winner` 顯示勝負 [20ff90c]
     - 檔案：`client/src/components/GameOver.jsx`
     - 勝負文案由 `getMatchResult(winner, seat)` 決定，不再比較分數。
     - 比分列改為「你 {我的分數} — {對手分數} 對手」，移除以 `role` 決定標籤的寫法。
     - 以 Grep 確認 `client/src` 內不再出現 `score.pitcher` 與 `score.batter`。
     - `cd client && npm run build` 成功。
+    - **實測紀錄（2026-11-22，Node.js v26.13.1）：**
+        - Grep `client/src`：`score.pitcher`、`score.batter` 皆無結果。`npm run build` 成功，只有既有的 chunk 大於 500 kB 警告。
+        - 以版控外的一次性腳本在空閒連接埠啟動真正的伺服器，把實際收到的訊息餵給 `socket.js` 內 `handleServerMessage` 的原文（搭配真正的 store 與 `scoreSelectors.js`），連續走三場：
+            - 第一場（加入方 2 分、建立方 1 分）：換局後雙方 `seat` 不變、`role` 反轉、「你 / 對手」數值不對調；結束時建立方為 `lose`、「你 1 — 2 對手」，加入方為 `win`、「你 2 — 1 對手」。
+            - 第二場（對手斷線後不重新整理再建房，雙方不得分）：`game:ready` 後 `score` 為 0 比 0、`winner` 為 `null`，上一場的值沒有帶進來；結束時雙方皆為 `draw`、「你 0 — 0 對手」。
+            - 第三場（上一場的加入方改為建立房間）：`seat` 由 `guest` 被覆寫為 `host`，勝負與比分正確。
+        - 各 handler 讀取的 `msg` 欄位都在伺服器實際送出的鍵之內（`room:error` 本次未觸發，欄位 `error` 以 `server/messageHandler.js` 的原始碼確認）。伺服器行程已結束，沒有殘存行程，8080 未被佔用。
+        - 這項檢查只涵蓋狀態與選取函式，不含 React 的實際畫面；畫面仍須以兩個分頁手動驗證。
+        - 同一項檢查觀察到的既有問題（未處理）：斷線後不重新整理再開一場時，`inningHalf` 仍是上一場的值（比分板顯示 ▼），直到換局才更新。
 - [ ] Task: 文件：同步 `AGENTS.md` 與 `conductor/product.md`
     - 檔案：`AGENTS.md`、`conductor/product.md`
     - `AGENTS.md`「專案結構」：加入 `server/messageHandler.js` 與 `server/test/`，修正 `server/index.js` 的說明，加入 `client/src/store/scoreSelectors.js`。
