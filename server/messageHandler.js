@@ -6,7 +6,8 @@ function handleMessage(ws, msg) {
   switch (msg.type) {
     case 'room:create': {
       const room = createRoom(ws);
-      sendTo(ws, 'room:created', { roomId: room.id, role: 'pitcher' });
+      // seat 一律取自連線的 _seat（由 room.js 指定），不在這裡寫死
+      sendTo(ws, 'room:created', { roomId: room.id, role: 'pitcher', seat: ws._seat });
       break;
     }
     case 'room:join': {
@@ -16,8 +17,9 @@ function handleMessage(ws, msg) {
         return;
       }
       const room = result.room;
-      sendTo(room.pitcher, 'game:ready', { role: 'pitcher' });
-      sendTo(room.batter, 'game:ready', { role: 'batter' });
+      // 建立方可能在等待期間斷線，此時 room.pitcher 為 null（sendTo 會略過）
+      sendTo(room.pitcher, 'game:ready', { role: 'pitcher', seat: room.pitcher?._seat });
+      sendTo(room.batter, 'game:ready', { role: 'batter', seat: room.batter._seat });
       break;
     }
     case 'pitch:throw': {
