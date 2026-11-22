@@ -39,12 +39,12 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
     - 任一項不成立時停止，回報實際版本，等使用者決定（見 spec 3.1 的退路）。
     - 把實際版本記錄在本 task 下方。本 task 不修改檔案，不需要提交。
     - **驗證結果（2026-11-22）：** `node --version` 為 `v26.13.1`，不低於 22.12.0。`node --help | grep test-coverage` 列出 `--experimental-test-coverage`、`--test-coverage-lines`、`--test-coverage-branches`、`--test-coverage-functions`、`--test-coverage-exclude`，四個必要旗標皆存在（另有 `--test-coverage-include`、`--test-coverage-include-all`，本 track 未使用）。旗標的實際行為（排除樣式、門檻、測試 glob）在後續 task 以實際執行確認。
-- [~] Task: 文件：在 `conductor/tech-stack.md` 記錄測試工具選型
+- [x] Task: 文件：在 `conductor/tech-stack.md` 記錄測試工具選型 [dd12280]
     - 檔案：`conductor/tech-stack.md`
     - 更新「測試與品質工具」表：測試框架為 `node:test` + `node:assert/strict`，覆蓋率工具為 `--experimental-test-coverage`，門檻 80%。
     - 更新「伺服器」表：Node.js 版本需求為 `>=22.12.0`，並說明原因（nanoid 6 為純 ESM，以 `require` 載入）。
     - 加上日期註記（2026-11-22）。此 task 必須先於下一個 task 完成（workflow Guiding Principle 2）。
-- [ ] Task: 設定 `server/package.json` 的測試 script 與 `engines`
+- [~] Task: 設定 `server/package.json` 的測試 script 與 `engines`
     - 檔案：`server/package.json`、`server/test/gameEngine.test.js`（新增）
     - 先確認現況：`cd server && npm test` 以非 0 結束（佔位指令）。
     - 新增 `server/test/gameEngine.test.js`，只放一個測試：`initialCount()` 回傳 `{ strikes: 0, balls: 0, outs: 0, score: { pitcher: 0, batter: 0 } }`。
