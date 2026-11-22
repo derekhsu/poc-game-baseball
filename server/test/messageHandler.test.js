@@ -1,5 +1,6 @@
 // server/test/messageHandler.test.js
-// messageHandler.js 的特性測試：固定現有行為，不代表行為正確。
+// messageHandler.js 的測試。房間、投球與斷線流程是 Phase 2 固定下來的現有行為；
+// 席位（seat）、以席位為鍵的比分與勝負判定則是 spec 3.2 到 3.4 定義的行為。
 // 以假的連線物件直接呼叫 handleMessage / handleDisconnect，不開連接埠。
 // 每個測試都建立全新的連線與房間，不依賴其他測試留下的狀態。
 
@@ -16,8 +17,8 @@ const HIT_RESULT = { type: 'hit:result', outcome: 'hit', label: 'HIT!' };
 const FOUL_RESULT = { type: 'hit:result', outcome: 'foul', label: 'FOUL' };
 
 // 建立 count:update 訊息；未指定的欄位為 0
-function countUpdate({ strikes = 0, balls = 0, outs = 0, pitcher = 0, batter = 0 } = {}) {
-  return { type: 'count:update', strikes, balls, outs, score: { pitcher, batter } };
+function countUpdate({ strikes = 0, balls = 0, outs = 0, host = 0, guest = 0 } = {}) {
+  return { type: 'count:update', strikes, balls, outs, score: { host, guest } };
 }
 
 // 清空多個假連線已收到的訊息，讓後續斷言只看到接下來送出的訊息
@@ -272,11 +273,11 @@ describe('swing:attempt', () => {
 
     handleMessage(guest, { type: 'swing:attempt', timing: 1.0, directionX: 0 });
 
-    const expected = [HIT_RESULT, countUpdate({ batter: 1 })];
+    const expected = [HIT_RESULT, countUpdate({ guest: 1 })];
     assert.deepEqual(host.sent, expected);
     assert.deepEqual(guest.sent, expected);
     assert.equal(room.state, 'pitcher_turn');
-    assert.deepEqual(room.count, { strikes: 0, balls: 0, outs: 0, score: { pitcher: 0, batter: 1 } });
+    assert.deepEqual(room.count, { strikes: 0, balls: 0, outs: 0, score: { host: 0, guest: 1 } });
   });
 
   it('界外：方向以這一球的 targetX 為基準，偏差 0.5 時 strikes 加 1', () => {
@@ -362,7 +363,7 @@ describe('pitch:no_swing', () => {
     assert.deepEqual(host.sent, expected);
     assert.deepEqual(guest.sent, expected);
     assert.equal(room.state, 'pitcher_turn');
-    assert.deepEqual(room.count, { strikes: 1, balls: 0, outs: 0, score: { pitcher: 0, batter: 0 } });
+    assert.deepEqual(room.count, { strikes: 1, balls: 0, outs: 0, score: { host: 0, guest: 0 } });
   });
 
   it('好球帶外：壞球', () => {
@@ -471,8 +472,8 @@ describe('上半局第三個出局（換局）', () => {
 
     const expected = [
       STRIKE_RESULT,
-      countUpdate({ outs: 3, batter: 1 }),
-      { type: 'inning:switch', half: 'bottom', score: { pitcher: 0, batter: 1 } },
+      countUpdate({ outs: 3, guest: 1 }),
+      { type: 'inning:switch', half: 'bottom', score: { host: 0, guest: 1 } },
     ];
     assert.deepEqual(host.sent, expected);
     assert.deepEqual(guest.sent, expected);
@@ -507,7 +508,7 @@ describe('上半局第三個出局（換局）', () => {
 
     handleMessage(guest, { type: 'pitch:no_swing' });
 
-    assert.deepEqual(room.count, { strikes: 0, balls: 0, outs: 0, score: { pitcher: 0, batter: 1 } });
+    assert.deepEqual(room.count, { strikes: 0, balls: 0, outs: 0, score: { host: 0, guest: 1 } });
   });
 
   it('以揮空造成的第三個出局同樣會換局', () => {
@@ -519,7 +520,7 @@ describe('上半局第三個出局（換局）', () => {
     assert.deepEqual(lastMessage(host), {
       type: 'inning:switch',
       half: 'bottom',
-      score: { pitcher: 0, batter: 0 },
+      score: { host: 0, guest: 0 },
     });
     assert.deepEqual(lastMessage(guest), lastMessage(host));
     assert.equal(room.half, 'bottom');
@@ -550,7 +551,7 @@ describe('下半局第三個出局（比賽結束）', () => {
     const expected = [
       STRIKE_RESULT,
       countUpdate({ outs: 3 }),
-      { type: 'game:over', winner: 'draw', score: { pitcher: 0, batter: 0 } },
+      { type: 'game:over', winner: 'draw', score: { host: 0, guest: 0 } },
     ];
     assert.deepEqual(host.sent, expected);
     assert.deepEqual(guest.sent, expected);
@@ -567,7 +568,7 @@ describe('下半局第三個出局（比賽結束）', () => {
     assert.equal(room.half, 'bottom');
     assert.equal(room.pitcher, guest);
     assert.equal(room.batter, host);
-    assert.deepEqual(room.count, { strikes: 0, balls: 0, outs: 3, score: { pitcher: 0, batter: 0 } });
+    assert.deepEqual(room.count, { strikes: 0, balls: 0, outs: 3, score: { host: 0, guest: 0 } });
   });
 
   it('比賽結束後的 pitch:throw、swing:attempt、pitch:no_swing 都被忽略', () => {
@@ -587,87 +588,191 @@ describe('下半局第三個出局（比賽結束）', () => {
   });
 });
 
-// 已知錯誤的現況，Phase 3 會改寫這一整組測試：
-// 比分以角色（pitcher / batter）為鍵，換局時角色交換但 score 沒有跟著換，
-// 所以上下半局的得分全部累加在 score.batter，score.pitcher 永遠是 0。
-// 只要全場有人得分，winner 一定是 'batter'，與實際誰得分較多無關。
-describe('比分與勝負判定（已知錯誤的現況，Phase 3 會改寫）', () => {
-  // 走完一場比賽：上半局 guest 打 topHits 支安打，下半局 host 打 bottomHits 支安打
-  function playGame(topHits, bottomHits) {
+// 比分以席位（host / guest）為鍵，不以角色為鍵：上半局由 guest 打擊、下半局由 host 打擊，
+// 換局只交換角色，score 原封不動（spec 3.2、FR-4）。
+describe('比分歸屬', () => {
+  it('count:update 的 score 只有 host 與 guest 兩個鍵', () => {
     const { host, guest, room } = startGame();
-    for (let i = 0; i < topHits; i += 1) playHit(room);
+
+    playHit(room);
+
+    for (const ws of [host, guest]) {
+      const update = lastMessage(ws);
+      assert.equal(update.type, 'count:update');
+      assert.deepEqual(Object.keys(update.score).sort(), ['guest', 'host']);
+    }
+  });
+
+  it('上半局的安打只增加 score.guest', () => {
+    const { host, guest, room } = startGame();
+
+    playHit(room);
+    playHit(room);
+
+    assert.deepEqual(lastMessage(host), countUpdate({ guest: 2 }));
+    assert.deepEqual(lastMessage(guest), countUpdate({ guest: 2 }));
+    assert.deepEqual(room.count.score, { host: 0, guest: 2 });
+  });
+
+  it('下半局的安打只增加 score.host，score.guest 維持上半局的值', () => {
+    const { host, guest, room } = startGame();
+    playHit(room);
     retireSide(room);
-    for (let i = 0; i < bottomHits; i += 1) playHit(room);
+    clearSent(host, guest);
+
+    playHit(room);
+
+    assert.deepEqual(lastMessage(host), countUpdate({ host: 1, guest: 1 }));
+    assert.deepEqual(lastMessage(guest), countUpdate({ host: 1, guest: 1 }));
+
+    playHit(room);
+
+    assert.deepEqual(lastMessage(host), countUpdate({ host: 2, guest: 1 }));
+    assert.deepEqual(lastMessage(guest), countUpdate({ host: 2, guest: 1 }));
+    assert.deepEqual(room.count.score, { host: 2, guest: 1 });
+  });
+});
+
+describe('換局時的席位與打擊方', () => {
+  it("room.battingSeat 由 'guest' 變為 'host'，兩個連線的 _seat 不變", () => {
+    const { host, guest, room } = startGame();
+    playUntilLastStrike(room);
+    assert.equal(room.battingSeat, 'guest');
+
+    handleMessage(guest, { type: 'pitch:no_swing' });
+
+    assert.equal(room.battingSeat, 'host');
+    assert.equal(host._seat, 'host');
+    assert.equal(guest._seat, 'guest');
+    // 角色有交換：打擊方的席位與目前打者的席位一致
+    assert.equal(room.batter, host);
+    assert.equal(room.batter._seat, room.battingSeat);
+  });
+
+  it('inning:switch 的 score 與換局前的值相同', () => {
+    const { host, guest, room } = startGame();
+    playHit(room);
+    playUntilLastStrike(room, host, guest);
+    const scoreBefore = structuredClone(room.count.score);
+
+    handleMessage(guest, { type: 'pitch:no_swing' });
+
+    const expected = { type: 'inning:switch', half: 'bottom', score: scoreBefore };
+    assert.deepEqual(scoreBefore, { host: 0, guest: 1 });
+    assert.deepEqual(lastMessage(host), expected);
+    assert.deepEqual(lastMessage(guest), expected);
+    assert.deepEqual(room.count.score, scoreBefore);
+  });
+
+  it("比賽結束時 battingSeat 不再反轉，停在 'host'；兩個連線的 _seat 不變", () => {
+    const { host, guest, room } = startGame();
+    retireSide(room);
+    retireSide(room);
+
+    assert.equal(room.state, 'game_over');
+    assert.equal(room.battingSeat, 'host');
+    assert.equal(host._seat, 'host');
+    assert.equal(guest._seat, 'guest');
+  });
+
+  // 經由訊息流程只會換局一次（guest -> host）；直接呼叫 handleInningOver 確認它是反轉而不是寫死
+  it("handleInningOver：上半局結束時 battingSeat 是反轉，'host' 會變為 'guest'", () => {
+    const { room } = startGame();
+    room.battingSeat = 'host';
+
+    handleInningOver(room);
+
+    assert.equal(room.half, 'bottom');
+    assert.equal(room.battingSeat, 'guest');
+  });
+});
+
+// spec FR-5 的四個情境。勝負由 gameEngine 的 determineWinner 以席位判定。
+describe('勝負判定', () => {
+  // 走完一場比賽：上半局 guest 打 guestHits 支安打，下半局 host 打 hostHits 支安打
+  function playGame(guestHits, hostHits) {
+    const { host, guest, room } = startGame();
+    for (let i = 0; i < guestHits; i += 1) playHit(room);
+    retireSide(room);
+    for (let i = 0; i < hostHits; i += 1) playHit(room);
     retireSide(room);
     return { host, guest, room };
   }
 
-  it("上半局 1 支安打、下半局 2 支安打：winner 為 'batter'，score 為 { pitcher: 0, batter: 3 }", () => {
+  it("guest 1 分、host 2 分：winner 為 'host'，score 為 { host: 2, guest: 1 }", () => {
     const { host, guest } = playGame(1, 2);
 
-    const expected = { type: 'game:over', winner: 'batter', score: { pitcher: 0, batter: 3 } };
+    const expected = { type: 'game:over', winner: 'host', score: { host: 2, guest: 1 } };
     assert.deepEqual(lastMessage(host), expected);
     assert.deepEqual(lastMessage(guest), expected);
     assert.equal(messagesOfType(host, 'game:over').length, 1);
     assert.equal(messagesOfType(guest, 'game:over').length, 1);
   });
 
-  it("上半局 2 支安打、下半局 1 支安打：結果完全相同，仍是 winner 'batter'、{ pitcher: 0, batter: 3 }", () => {
+  it("guest 2 分、host 1 分：winner 為 'guest'，score 為 { host: 1, guest: 2 }", () => {
     const { host, guest } = playGame(2, 1);
 
-    const expected = { type: 'game:over', winner: 'batter', score: { pitcher: 0, batter: 3 } };
+    const expected = { type: 'game:over', winner: 'guest', score: { host: 1, guest: 2 } };
     assert.deepEqual(lastMessage(host), expected);
     assert.deepEqual(lastMessage(guest), expected);
   });
 
-  it("全場無安打：winner 為 'draw'，score 為 { pitcher: 0, batter: 0 }", () => {
+  it("guest 1 分、host 1 分：winner 為 'draw'，score 為 { host: 1, guest: 1 }", () => {
+    const { host, guest } = playGame(1, 1);
+
+    const expected = { type: 'game:over', winner: 'draw', score: { host: 1, guest: 1 } };
+    assert.deepEqual(lastMessage(host), expected);
+    assert.deepEqual(lastMessage(guest), expected);
+  });
+
+  it("全場無安打：winner 為 'draw'，score 為 { host: 0, guest: 0 }", () => {
     const { host, guest } = playGame(0, 0);
 
-    const expected = { type: 'game:over', winner: 'draw', score: { pitcher: 0, batter: 0 } };
+    const expected = { type: 'game:over', winner: 'draw', score: { host: 0, guest: 0 } };
     assert.deepEqual(lastMessage(host), expected);
     assert.deepEqual(lastMessage(guest), expected);
   });
 
-  it('下半局的安打累加在上半局的 score.batter 上：count:update 與 inning:switch 的 score', () => {
-    const { host, guest, room } = startGame();
-    playHit(room);
-    retireSide(room);
-    assert.deepEqual(lastMessage(host), {
-      type: 'inning:switch',
-      half: 'bottom',
-      score: { pitcher: 0, batter: 1 },
-    });
-    clearSent(host, guest);
+  it('game:over 的 score 只有 host 與 guest 兩個鍵', () => {
+    const { host } = playGame(1, 2);
 
-    playHit(room);
-
-    assert.deepEqual(lastMessage(host), countUpdate({ batter: 2 }));
-    assert.deepEqual(lastMessage(guest), countUpdate({ batter: 2 }));
+    assert.deepEqual(Object.keys(lastMessage(host).score).sort(), ['guest', 'host']);
   });
 
-  // 經由訊息流程走不到這個分支（score.pitcher 永遠是 0），直接呼叫 handleInningOver 固定判定式本身
-  it("handleInningOver：下半局且 score.pitcher 較高時 winner 為 'pitcher'", () => {
+  it("handleInningOver：下半局且 score.host 較高時 winner 為 'host'", () => {
     const { host, guest, room } = startGame();
     room.half = 'bottom';
-    room.count.score = { pitcher: 2, batter: 1 };
+    room.count.score = { host: 2, guest: 1 };
 
     handleInningOver(room);
 
-    const expected = { type: 'game:over', winner: 'pitcher', score: { pitcher: 2, batter: 1 } };
+    const expected = { type: 'game:over', winner: 'host', score: { host: 2, guest: 1 } };
     assert.deepEqual(host.sent, [expected]);
     assert.deepEqual(guest.sent, [expected]);
     assert.equal(room.state, 'game_over');
   });
 
+  it("handleInningOver：下半局且 score.guest 較高時 winner 為 'guest'", () => {
+    const { host, guest, room } = startGame();
+    room.half = 'bottom';
+    room.count.score = { host: 1, guest: 2 };
+
+    handleInningOver(room);
+
+    const expected = { type: 'game:over', winner: 'guest', score: { host: 1, guest: 2 } };
+    assert.deepEqual(host.sent, [expected]);
+    assert.deepEqual(guest.sent, [expected]);
+  });
+
   it("handleInningOver：下半局且兩邊同分（非 0）時 winner 為 'draw'", () => {
     const { host, room } = startGame();
     room.half = 'bottom';
-    room.count.score = { pitcher: 2, batter: 2 };
+    room.count.score = { host: 2, guest: 2 };
 
     handleInningOver(room);
 
     assert.deepEqual(host.sent, [
-      { type: 'game:over', winner: 'draw', score: { pitcher: 2, batter: 2 } },
+      { type: 'game:over', winner: 'draw', score: { host: 2, guest: 2 } },
     ]);
   });
 });
@@ -768,6 +873,6 @@ describe('handleDisconnect', () => {
     assert.equal(room.pitcher, guest);
     assert.equal(room.batter, null);
     assert.equal(guest._role, 'pitcher');
-    assert.deepEqual(room.count, { strikes: 0, balls: 0, outs: 0, score: { pitcher: 0, batter: 0 } });
+    assert.deepEqual(room.count, { strikes: 0, balls: 0, outs: 0, score: { host: 0, guest: 0 } });
   });
 });

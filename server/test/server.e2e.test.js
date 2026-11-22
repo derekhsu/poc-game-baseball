@@ -1,6 +1,6 @@
 // server/test/server.e2e.test.js
-// 端對端特性測試：以子行程啟動真正的 server/index.js，用兩個 ws 用戶端走完一場比賽。
-// 目的是固定伺服器「目前」對外送出的訊息（包含已知錯誤的比分），不代表行為正確。
+// 端對端測試：以子行程啟動真正的 server/index.js，用兩個 ws 用戶端走完一場比賽，
+// 固定伺服器對外送出的訊息：席位（seat）、以席位為鍵的比分與勝負（spec 3.4）。
 
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -94,29 +94,27 @@ describe('端對端：走完一場比賽', { timeout: SUITE_TIMEOUT_MS }, () => 
     assert.deepEqual(await guest.next(), { type: 'game:ready', role: 'batter', seat: 'guest' });
 
     // 上半局：host 投球、guest 打擊
-    await playHit(host, guest, { strikes: 0, balls: 0, outs: 0, score: { pitcher: 0, batter: 1 } });
-    await playNineCalledStrikes(host, guest, { pitcher: 0, batter: 1 });
+    await playHit(host, guest, { strikes: 0, balls: 0, outs: 0, score: { host: 0, guest: 1 } });
+    await playNineCalledStrikes(host, guest, { host: 0, guest: 1 });
 
     for (const client of [host, guest]) {
       assert.deepEqual(
         await client.next(),
-        { type: 'inning:switch', half: 'bottom', score: { pitcher: 0, batter: 1 } },
+        { type: 'inning:switch', half: 'bottom', score: { host: 0, guest: 1 } },
         client.name,
       );
     }
 
-    // 下半局：攻守交換，guest 投球、host 打擊
-    await playHit(guest, host, { strikes: 0, balls: 0, outs: 0, score: { pitcher: 0, batter: 2 } });
-    await playHit(guest, host, { strikes: 0, balls: 0, outs: 0, score: { pitcher: 0, batter: 3 } });
-    await playNineCalledStrikes(guest, host, { pitcher: 0, batter: 3 });
+    // 下半局：攻守交換，guest 投球、host 打擊；得分記在 host，guest 的 1 分不動
+    await playHit(guest, host, { strikes: 0, balls: 0, outs: 0, score: { host: 1, guest: 1 } });
+    await playHit(guest, host, { strikes: 0, balls: 0, outs: 0, score: { host: 2, guest: 1 } });
+    await playNineCalledStrikes(guest, host, { host: 2, guest: 1 });
 
-    // 已知錯誤的現況，Phase 3 會改寫：
-    // 比分以角色為鍵，上下半局的得分全部累加在 score.batter，score.pitcher 永遠是 0，
-    // 所以 guest 1 分、host 2 分的比賽被回報成 { pitcher: 0, batter: 3 }、winner 為 'batter'。
+    // guest 1 分、host 2 分：host 獲勝
     for (const client of [host, guest]) {
       assert.deepEqual(
         await client.next(),
-        { type: 'game:over', winner: 'batter', score: { pitcher: 0, batter: 3 } },
+        { type: 'game:over', winner: 'host', score: { host: 2, guest: 1 } },
         client.name,
       );
     }
