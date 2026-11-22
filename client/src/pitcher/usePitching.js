@@ -1,6 +1,7 @@
 // client/src/pitcher/usePitching.js
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 import { send } from '../socket';
+import { useGameStore } from '../store/useGameStore';
 
 // phase: 'select_zone' → 'select_type' → 'power_meter' → 'thrown'
 export function usePitching() {
@@ -11,6 +12,7 @@ export function usePitching() {
   const animRef = useRef(null);
   const meterRef = useRef(0);
   const dirRef = useRef(1);
+  const gameState = useGameStore((state) => state.gameState);
 
   const handleZoneClick = useCallback((x, y) => {
     setTarget({ x, y });
@@ -53,6 +55,11 @@ export function usePitching() {
     setPhase('select_zone');
     setPower(0);
   }, []);
+
+  // 判定結束、輪到投手時回到選落點：否則 phase 會停在 'thrown'，投手只能投一球
+  useEffect(() => {
+    if (gameState === 'pitcher_turn') reset();
+  }, [gameState, reset]);
 
   return { phase, target, pitchType, power, handleZoneClick, handleDragEnd, confirmPitch, reset };
 }
