@@ -88,7 +88,7 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
 
 目標：`handleMessage`、`handleInningOver`、`handleDisconnect` 可以被測試直接呼叫，現有行為（包含錯誤的比分）被測試固定。本 Phase 結束時，伺服器對外行為與 Phase 開始前完全相同。
 
-- [ ] Task: 特性測試：端對端走完一場比賽（抽出邏輯前的安全網）
+- [x] Task: 特性測試：端對端走完一場比賽（抽出邏輯前的安全網） [7e5c60a]
     - 檔案：`server/test/helpers/e2e.js`（新增）、`server/test/server.e2e.test.js`（新增）
     - `helpers/e2e.js`：用 `node:net` 取得空閒連接埠；用 `node:child_process` 以 `PORT=<連接埠>` 啟動 `node index.js`，等標準輸出出現 `WebSocket server running` 才繼續；提供建立 `ws` 用戶端並依序收集訊息的函式；提供關閉用戶端與子行程的函式。
     - 測試情境（一場完整比賽）：host 送 `room:create`，guest 送 `room:join`；上半局 guest 打 1 支安打（`pitch:throw` 的 `targetX: 0`、`targetY: 0`，接著 `swing:attempt` 的 `timing: 1.0`、`directionX: 0`），再以 9 次「好球帶內投球 + `pitch:no_swing`」結束上半局；下半局 host 打 2 支安打，再以 9 次未揮棒好球結束。
