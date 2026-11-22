@@ -148,7 +148,7 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
     - `joinRoom`：加入的連線 `_seat` 為 `'guest'`；加入失敗時不設定 `_seat`。
     - 確認新測試失敗。
     - **實測紀錄（2026-11-22）：** 新增 5 個測試，提交時 4 個失敗（`undefined` 不等於 `'host'` / `'guest'`）。「代碼不存在時不設定 `_seat`」是防護測試，實作前就通過；在下一個 task 以改壞確認。
-- [ ] Task: 實作：`room.js` 指定席位與打擊方
+- [x] Task: 實作：`room.js` 指定席位與打擊方 [eadc71f]
     - 檔案：`server/room.js`
     - `createRoom` 設定 `pitcherWs._seat = 'host'` 與 `room.battingSeat = 'guest'`；`joinRoom` 設定 `batterWs._seat = 'guest'`。
     - 更新 `room` 物件旁的註解，說明 `battingSeat` 的意義。
