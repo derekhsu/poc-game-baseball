@@ -178,7 +178,7 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
         - 提交時 196 個測試中 53 個失敗：`initialCount` 與安打的 `deepEqual` 6 個、缺少 `RangeError` 42 個、`determineWinner is not a function` 5 個。只補上第三個參數的既有測試全數通過。
         - 不合法的 `battingSeat` 除了 plan 列的三個值，另外涵蓋 `null`、`''`、`'HOST'`、`'toString'`、`'__proto__'`，且對 5 種 `outcome` 都驗證（驗證在函式開頭，與 `outcome` 無關）。
         - 偏差：本 task 另外修改了 `server/test/room.test.js` 的一行。該檔有一個既有測試斷言 `room.count.score` 為 `{ pitcher: 0, batter: 0 }`，Phase 3 沒有 task 列出要改它；不改的話合併的實作 task 無法全數通過。只改鍵名。
-- [ ] Task: 測試：`messageHandler.js` 的比分歸屬與勝負判定
+- [x] Task: 測試：`messageHandler.js` 的比分歸屬與勝負判定 [f7db36f]
     - 檔案：`server/test/messageHandler.test.js`、`server/test/server.e2e.test.js`
     - `count:update` 的 `score` 只有 `host` 與 `guest` 兩個鍵。
     - 上半局的安打只增加 `score.guest`；下半局的安打只增加 `score.host`。
@@ -186,6 +186,11 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
     - 改寫 Phase 2 固定錯誤現況的測試，改為 spec FR-5 的四個情境：guest 1 / host 2 為 `winner: 'host'`、`{ host: 2, guest: 1 }`；guest 2 / host 1 為 `winner: 'guest'`、`{ host: 1, guest: 2 }`；1 / 1 與 0 / 0 為 `'draw'`。
     - 改寫 `server/test/server.e2e.test.js` 的 `game:over` 斷言為 `winner: 'host'`、`score: { host: 2, guest: 1 }`，並斷言 `room:created` 與 `game:ready` 的 `seat`；移除「已知錯誤」的註解。
     - 確認改寫與新增的測試失敗。
+    - **實測紀錄與偏差（2026-11-22）：**
+        - 提交時 205 個測試中 83 個失敗：本 task 30 個（`messageHandler.test.js` 29 個、端對端 1 個，皆為斷言失敗），加上前一個測試 task 留下的 53 個。
+        - 本 task 的 29 個單元測試失敗中，15 個是只改鍵名的既有測試（`countUpdate` 輔助函式與行內的 `score`），14 個是改寫或新增的測試。新增的「非 0 同分為 `draw`」在實作前就通過，屬防護測試。
+        - 端對端測試的 `seat` 斷言已在「測試：`room:created` 與 `game:ready` 帶有 `seat`」提前完成，本 task 只改比分與 `game:over`。
+        - 斷線後第三個出局丟出 `TypeError` 的測試只改了 `score` 的鍵名，沒有加上 `battingSeat` 的斷言。
 - [ ] Task: 實作：以席位計分並修正勝負判定
     - 檔案：`server/gameEngine.js`、`server/messageHandler.js`
     - `gameEngine.js`：`initialCount` 的 `score` 改為 `{ host: 0, guest: 0 }`；`applyResult(count, outcome, battingSeat)` 在函式開頭驗證 `battingSeat`，不合法時丟出 `RangeError`，`hit` 時 `next.score[battingSeat] += 1`；新增並 export `determineWinner(score)`。三個函式補上 JSDoc。
