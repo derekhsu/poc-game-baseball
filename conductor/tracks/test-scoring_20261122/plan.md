@@ -153,11 +153,15 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
     - `createRoom` 設定 `pitcherWs._seat = 'host'` 與 `room.battingSeat = 'guest'`；`joinRoom` 設定 `batterWs._seat = 'guest'`。
     - 更新 `room` 物件旁的註解，說明 `battingSeat` 的意義。
     - 這是純新增，既有測試不應受影響。`cd server && npm test` 全數通過。
-- [ ] Task: 測試：`room:created` 與 `game:ready` 帶有 `seat`
+- [x] Task: 測試：`room:created` 與 `game:ready` 帶有 `seat` [5eb7787]
     - 檔案：`server/test/messageHandler.test.js`
     - `room:created` 帶 `seat: 'host'`。
     - 建立方收到的 `game:ready` 為 `{ role: 'pitcher', seat: 'host' }`；加入方收到的為 `{ role: 'batter', seat: 'guest' }`。
     - 確認新測試失敗。
+    - **實測紀錄與偏差（2026-11-22）：**
+        - 提交時 5 個測試失敗（4 個單元測試、1 個端對端測試），皆為訊息缺少 `seat` 的斷言失敗。
+        - 偏差：本 task 另外修改了 `server/test/server.e2e.test.js`。端對端測試原本以完整的鍵集合斷言 `room:created`、以 `deepEqual` 斷言 `game:ready`，下一個實作 task 一加上 `seat` 就會失敗，與執行規則 1 衝突，所以把 `seat` 的斷言從「測試：`messageHandler.js` 的比分歸屬與勝負判定」提前到這裡；`game:over` 與比分的改寫仍留在該 task。
+        - 另外新增兩個測試：`seat` 取自連線的 `_seat`；建立方已斷線的房間仍可加入且不丟出例外（實作讀取 `room.pitcher._seat` 時不可對 `null` 取值）。
 - [ ] Task: 實作：`room:created` 與 `game:ready` 帶有 `seat`
     - 檔案：`server/messageHandler.js`
     - `seat` 取自連線的 `_seat`，不寫死字串。
