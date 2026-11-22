@@ -33,6 +33,7 @@ function handleServerMessage(msg) {
   switch (msg.type) {
     case 'room:created':
       store.setRoom(msg.roomId, msg.role);
+      store.setSeat(msg.seat);
       store.setGamePhase('waiting');
       break;
     case 'room:error':
@@ -40,6 +41,11 @@ function handleServerMessage(msg) {
       break;
     case 'game:ready':
       store.setRoom(store.roomId, msg.role);
+      store.setSeat(msg.seat);
+      // 新的一場比賽從這裡開始：對手斷線回到大廳後可以不重新整理就再開一場，
+      // 清掉上一場留下的比分與勝負，避免顯示到新的比賽上（伺服器的新房間一律從 0 比 0 開始）
+      store.setScore({ host: 0, guest: 0 });
+      store.setWinner(null);
       store.setGamePhase('playing');
       break;
     case 'pitch:incoming':
@@ -62,10 +68,14 @@ function handleServerMessage(msg) {
     case 'inning:switch':
       store.setInningHalf(msg.half);
       store.resetCount();
+      store.setScore(msg.score);
+      // 只反轉角色；席位（seat）整場不變，這裡不得修改
       store.setRoom(store.roomId, store.role === 'pitcher' ? 'batter' : 'pitcher');
       store.setGameState('pitcher_turn');
       break;
     case 'game:over':
+      // 勝負以伺服器的 winner 為準，用戶端不自行比較分數
+      store.setWinner(msg.winner);
       store.setScore(msg.score);
       store.setGamePhase('game_over');
       break;

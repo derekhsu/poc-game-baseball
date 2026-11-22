@@ -29,12 +29,14 @@
 
 | 類別 | 技術 | 版本 |
 |---|---|---|
-| 執行環境 | Node.js | — （未指定 `engines`） |
+| 執行環境 | Node.js | `>=22.12.0`（宣告於 `server/package.json` 的 `engines`） |
 | WebSocket | ws | ^8.21.3 |
 | 房間代碼 | nanoid | ^6.0.1 |
 | 資料儲存 | in-memory `Map`（無資料庫、無持久化） | — |
 
 設定：`PORT` 環境變數（預設 8080）。啟動方式為 `node index.js`，沒有 `start` script。
+
+> 2026-11-22 註記：Node.js 版本需求定為 `>=22.12.0`。原因：nanoid 6 為純 ESM 套件，`server/room.js` 以 `require('nanoid')` 載入，需要預設啟用 `require(esm)` 的 Node.js 22.12 以上；這也高於覆蓋率門檻旗標所需的 22.8.0。本機實測版本為 v26.13.1。
 
 ## 架構
 
@@ -44,12 +46,13 @@
 
 ## 測試與品質工具
 
-**目前皆未建立**，由初始 track 補上：
+> 2026-11-22 註記：伺服器的測試工具選型由 track `test-scoring_20261122` 定案，採用 Node.js 內建工具，不新增任何 npm 套件（`server/node_modules` 已提交進版控）。選型理由見該 track 的 `spec.md` 3.1。
 
 | 項目 | 現況 |
 |---|---|
-| 測試框架 | 無（`server` 的 `npm test` 為佔位指令） |
-| 覆蓋率工具 | 無 |
+| 測試框架（`server/`） | Node.js 內建 `node:test`（`describe` / `it`）+ `node:assert/strict`；測試檔放在 `server/test/<模組名>.test.js` |
+| 覆蓋率工具（`server/`） | Node.js 內建 `--experimental-test-coverage`（實驗性旗標，報表格式可能隨 Node.js 版本變動；v26.13.1 實測不會印出 ExperimentalWarning）；以 `--test-coverage-lines` / `--test-coverage-branches` / `--test-coverage-functions` 強制 line、branch、function 皆不低於 80%，未達門檻時行程以非 0 結束 |
+| 測試框架（`client/`） | 無；以 `npm run build` 加手動對戰驗證 |
 | Lint | `client/.oxlintrc.json` 存在，但 oxlint 未列入相依套件，也沒有 script |
 | 型別檢查 | 無 |
 | CI | 無 |
