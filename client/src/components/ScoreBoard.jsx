@@ -1,8 +1,9 @@
 // client/src/components/ScoreBoard.jsx
 import { useGameStore } from '../store/useGameStore';
+import { getMyScore, getOpponentScore } from '../store/scoreSelectors';
 
 export default function ScoreBoard() {
-  const { count, score, inningHalf, role } = useGameStore();
+  const { count, score, inningHalf, role, seat } = useGameStore();
   const halfLabel = inningHalf === 'top' ? '▲' : '▼';
 
   return (
@@ -13,10 +14,11 @@ export default function ScoreBoard() {
       <Cell label="S" value={count.strikes} />
       <Cell label="B" value={count.balls} />
       <Divider />
-      <Cell label="投手" value={score.pitcher} />
-      <Cell label="打者" value={score.batter} />
+      {/* 比分以席位為鍵，換局後「你 / 對手」兩欄的數值不對調 */}
+      <Cell label="你" value={getMyScore(score, seat)} />
+      <Cell label="對手" value={getOpponentScore(score, seat)} />
       <Divider />
-      <Cell label="你" value={role === 'pitcher' ? '🎯' : '🏏'} highlight />
+      <Cell label="角色" value={role === 'pitcher' ? '🎯' : '🏏'} highlight />
     </div>
   );
 }
