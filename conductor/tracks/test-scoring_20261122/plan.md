@@ -110,7 +110,7 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
     - `removePlayer`：移除投手或打者後對應欄位為 `null` 並回傳房間；連線不屬於任何房間時回傳 `null`。
     - `broadcast` / `sendTo`：訊息為 `{ type, ...payload }`；`readyState` 不是 `1` 的連線不會收到；連線為 `null` 時不丟出例外。
     - 依執行規則 2 做改壞確認。
-- [ ] Task: 特性測試：`messageHandler.js` 的房間與投球流程
+- [x] Task: 特性測試：`messageHandler.js` 的房間與投球流程 [d9c5653]
     - 檔案：`server/test/messageHandler.test.js`（新增）
     - `room:create`：送出者收到 `room:created`，帶 `roomId` 與 `role: 'pitcher'`。
     - `room:join`：成功時雙方各收到 `game:ready` 與各自的 `role`；代碼不存在時送出者收到 `room:error` / `room_not_found`；房間已滿時收到 `room:error` / `room_full`。
