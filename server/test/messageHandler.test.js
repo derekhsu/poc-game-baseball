@@ -88,16 +88,17 @@ function snapshot(room) {
 }
 
 describe('room:create', () => {
-  it("送出者收到 room:created，帶 roomId 與 role: 'pitcher'", () => {
+  it("送出者收到 room:created，帶 roomId、role: 'pitcher' 與 seat: 'host'", () => {
     const host = createFakeWs();
 
     handleMessage(host, { type: 'room:create' });
 
     assert.equal(host.sent.length, 1);
     const created = host.sent[0];
-    assert.deepEqual(Object.keys(created).sort(), ['role', 'roomId', 'type']);
+    assert.deepEqual(Object.keys(created).sort(), ['role', 'roomId', 'seat', 'type']);
     assert.equal(created.type, 'room:created');
     assert.equal(created.role, 'pitcher');
+    assert.equal(created.seat, 'host');
     assert.equal(created.roomId, host._roomId);
   });
 
@@ -114,17 +115,44 @@ describe('room:create', () => {
 });
 
 describe('room:join', () => {
-  it('成功時雙方各收到 game:ready 與各自的 role', () => {
+  it('成功時雙方各收到 game:ready 與各自的 role 及 seat', () => {
     const { host, room } = createWaitingRoom();
     const guest = createFakeWs();
     clearSent(host);
 
     handleMessage(guest, { type: 'room:join', roomId: room.id });
 
-    assert.deepEqual(host.sent, [{ type: 'game:ready', role: 'pitcher' }]);
-    assert.deepEqual(guest.sent, [{ type: 'game:ready', role: 'batter' }]);
+    assert.deepEqual(host.sent, [{ type: 'game:ready', role: 'pitcher', seat: 'host' }]);
+    assert.deepEqual(guest.sent, [{ type: 'game:ready', role: 'batter', seat: 'guest' }]);
     assert.equal(room.batter, guest);
     assert.equal(room.state, 'pitcher_turn');
+  });
+
+  // seat 必須取自連線的 _seat，不能在訊息處理裡寫死字串：
+  // 加入前把建立方的 _seat 換成別的值，送出的 seat 要跟著變
+  it('game:ready 的 seat 取自連線的 _seat', () => {
+    const { host, room } = createWaitingRoom();
+    const guest = createFakeWs();
+    clearSent(host);
+    host._seat = 'seat-from-connection';
+
+    handleMessage(guest, { type: 'room:join', roomId: room.id });
+
+    assert.deepEqual(host.sent, [{ type: 'game:ready', role: 'pitcher', seat: 'seat-from-connection' }]);
+    assert.deepEqual(guest.sent, [{ type: 'game:ready', role: 'batter', seat: guest._seat }]);
+    assert.equal(guest._seat, 'guest');
+  });
+
+  it('建立方已斷線的房間仍可加入：不丟出例外，加入方收到帶 seat 的 game:ready', () => {
+    const { host, room } = createWaitingRoom();
+    handleDisconnect(host);
+    clearSent(host);
+    const guest = createFakeWs();
+
+    assert.doesNotThrow(() => handleMessage(guest, { type: 'room:join', roomId: room.id }));
+
+    assert.deepEqual(guest.sent, [{ type: 'game:ready', role: 'batter', seat: 'guest' }]);
+    assert.deepEqual(host.sent, []);
   });
 
   it('代碼不存在時送出者收到 room:error / room_not_found', () => {
