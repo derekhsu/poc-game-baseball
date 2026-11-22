@@ -245,7 +245,14 @@ Selected during `/conductor:setup` on 2026-11-22:
 ### Project Notes
 
 - 專案分為 `server/`（CommonJS）與 `client/`（ESM）兩個獨立 npm 專案，測試與覆蓋率指令需在各自目錄下執行。
-- 測試框架尚未建立，由初始 track 補上；建立後請把實際的測試與覆蓋率指令更新到本節及 `tech-stack.md`。
+- 伺服器測試指令：`cd server && npm test`（`node:test` + `node:assert/strict`，執行 `server/test/**/*.test.js`）。
+- 伺服器覆蓋率指令：`cd server && npm run test:coverage`（`--experimental-test-coverage`，line / branch / function 門檻皆為 80%，未達門檻時以非 0 結束）。上方 Standard Task Workflow 步驟 6 的範例指令不適用於本專案，請以這兩個指令為準。
+- Node.js 版本需求為 `>=22.12.0`（宣告於 `server/package.json` 的 `engines`；nanoid 6 為純 ESM，以 `require` 載入）。
+- 覆蓋率的已知限制（2026-11-22 以 Node.js v26.13.1 實測）：
+    - 報表只列出測試行程實際載入的檔案。`server/index.js` 在載入時就會啟動 WebSocket 伺服器，測試不直接 `require` 它（端對端測試以子行程執行），因此 **不計入覆蓋率**；`server/test/` 與 `node_modules` 也不在報表內。
+    - 80% 門檻比對的是報表最後一列「all files」的合計值，不是逐檔比對。個別檔案是否達標，須看報表中該檔案那一列。
+    - `--test-coverage-lines` 等旗標只接受 0 到 100，超出範圍會在啟動時以 `ERR_OUT_OF_RANGE` 結束，不會執行測試。
+- `client/` 目前沒有自動化測試，以 `cd client && npm run build` 成功加上手動對戰驗證。
 - 專案沒有 TypeScript，Quality Gates 中的「Type safety」以 JSDoc 註解代替。
 - 手動驗證需同時啟動 `cd server && node index.js` 與 `cd client && npm run dev`，並開兩個瀏覽器分頁（投手 / 打者）對戰。
 - 文件、註解與 commit 說明以繁體中文為主；commit 標題沿用 Conventional Commits 的英文 type。
