@@ -29,7 +29,7 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
 
 ---
 
-## Phase 1：測試基礎建設與 gameEngine 特性測試
+## Phase 1：測試基礎建設與 gameEngine 特性測試 [checkpoint: d196846]
 
 目標：`server/` 有可執行的測試與覆蓋率指令，`gameEngine.js` 的現有行為被測試固定。本 Phase 不修改 `server/gameEngine.js`、`server/room.js`、`server/index.js`。
 
