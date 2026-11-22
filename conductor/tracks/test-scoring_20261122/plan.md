@@ -68,12 +68,18 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
     - 未知的 `outcome`（例如 `'bunt'`）：計數不變，`event` 為 `null`。
     - 不可變性：以深度凍結的 `count` 呼叫各種 `outcome` 不會丟出例外；回傳的 `count` 與 `count.score` 不是輸入的同一個物件。
     - 依執行規則 2 做改壞確認。
-- [~] Task: 驗證覆蓋率門檻，並在 `conductor/workflow.md` 寫入實際指令
+- [x] Task: 驗證覆蓋率門檻，並在 `conductor/workflow.md` 寫入實際指令 [c0f0c09]
     - 檔案：`conductor/workflow.md`
     - 執行 `cd server && npm run test:coverage`，確認印出各檔案的 line / branch / function 百分比，`gameEngine.js` 三項皆不低於 80%，行程以 0 結束。
     - 確認門檻有效：暫時把 `--test-coverage-lines` 改為 `101`，確認行程以非 0 結束，再還原。
     - 確認報表不含 `server/test/` 與 `node_modules` 的檔案。
     - 更新「Project-Specific Settings」的 Project Notes：移除「測試框架尚未建立」那一條；新增伺服器測試指令 `cd server && npm test`、覆蓋率指令 `cd server && npm run test:coverage`、Node.js 版本需求、`server/index.js` 不計入覆蓋率的說明，以及 `client/` 目前沒有自動化測試、以 `cd client && npm run build` 加手動對戰驗證。
+    - **實測紀錄與偏差（2026-11-22，Node.js v26.13.1）：**
+        - `npm run test:coverage`：58 個測試通過，`gameEngine.js` line / branch / function 皆 100.00%，以 0 結束；報表只有 `gameEngine.js`。
+        - 門檻 `101` 的確認方式無效：行程以 1 結束，但原因是旗標範圍檢查（`ERR_OUT_OF_RANGE`，只接受 0 到 100），測試根本沒有執行。改以 `--test-name-pattern="initialCount"` 只跑部分測試確認：line 21.43%、function 33.33%，印出 `does not meet threshold of 80%` 並以 1 結束。
+        - 門檻比對的是「all files」合計值，不是逐檔。spec NFR-1 要求三個模組各自不低於 80%，`npm run test:coverage` 無法單獨強制這一點，Phase 2 須逐列檢查報表。
+        - 不加 `--test-coverage-exclude="test/**"` 時，報表同樣不含 `test/*.test.js`；該旗標保留不動。
+        - 執行覆蓋率時沒有印出 ExperimentalWarning（spec 3.1 預期會有）。
 - [ ] Task: Conductor - User Manual Verification 'Phase 1：測試基礎建設與 gameEngine 特性測試' (Protocol in workflow.md)
 
 ---
