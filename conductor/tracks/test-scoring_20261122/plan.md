@@ -95,7 +95,7 @@ Phase 3 完成後、Phase 4 完成前，用戶端畫面上的比分會是空白�
     - 斷言：`room:created` 的 `role` 為 `pitcher`；雙方 `game:ready` 的 `role`；上半局結束時雙方都收到 `inning:switch` 且 `half` 為 `bottom`；雙方收到的 `game:over` 為 `winner: 'batter'`、`score: { pitcher: 0, batter: 3 }`。
     - 在 `game:over` 的斷言上方加註解：這是已知錯誤的現況，Phase 3 會改寫。
     - `after` 鉤子必須關閉所有用戶端並結束子行程，測試不得留下殘存行程。
-- [ ] Task: 重構：把訊息處理邏輯抽到 `server/messageHandler.js`
+- [x] Task: 重構：把訊息處理邏輯抽到 `server/messageHandler.js` [c196847]
     - 檔案：`server/messageHandler.js`（新增）、`server/index.js`
     - 把 `handleMessage`、`handleInningOver`、`handleDisconnect` 原封不動搬到 `server/messageHandler.js` 並 export。只搬移，不改寫任何邏輯。
     - `server/index.js` 只保留：讀取 `PORT`、建立 `WebSocketServer`、啟動訊息、`connection` / `message` / `close` 的接線與 JSON 解析的 `try/catch`。
