@@ -37,45 +37,41 @@ function handleMessage(ws, msg) {
     case 'swing:attempt': {
       const room = getRoomByWs(ws);
       if (!room || room.state !== 'ball_in_flight') return;
-      const pitch = room.currentPitch;
-      const swing = { timing: msg.timing, directionX: msg.directionX };
-      const { outcome, label } = resolveAtBat(pitch, swing);
-      const { count, event } = applyResult(room.count, outcome);
-      room.count = count;
-      room.state = 'pitcher_turn';
-
-      broadcast(room, 'hit:result', { outcome, label });
-      broadcast(room, 'count:update', {
-        strikes: count.strikes,
-        balls: count.balls,
-        outs: count.outs,
-        score: count.score,
-      });
-
-      if (event === 'inning_over') handleInningOver(room);
+      resolvePitch(room, { timing: msg.timing, directionX: msg.directionX });
       break;
     }
     case 'pitch:no_swing': {
       const room = getRoomByWs(ws);
       if (!room || room.state !== 'ball_in_flight') return;
-      const pitch = room.currentPitch;
-      const { outcome, label } = resolveAtBat(pitch, null);
-      const { count, event } = applyResult(room.count, outcome);
-      room.count = count;
-      room.state = 'pitcher_turn';
-
-      broadcast(room, 'hit:result', { outcome, label });
-      broadcast(room, 'count:update', {
-        strikes: count.strikes,
-        balls: count.balls,
-        outs: count.outs,
-        score: count.score,
-      });
-
-      if (event === 'inning_over') handleInningOver(room);
+      resolvePitch(room, null);
       break;
     }
   }
+}
+
+/**
+ * 判定目前這一球的結果、更新計數並廣播給雙方；第三個出局時接著處理換局或比賽結束。
+ * 呼叫前須先確認房間狀態為 ball_in_flight。
+ * @param {object} room 房間（見 room.js 的 createRoom）
+ * @param {{ timing: number, directionX: number } | null} swing 揮棒資料；未揮棒時為 null
+ * @returns {void}
+ */
+function resolvePitch(room, swing) {
+  const pitch = room.currentPitch;
+  const { outcome, label } = resolveAtBat(pitch, swing);
+  const { count, event } = applyResult(room.count, outcome);
+  room.count = count;
+  room.state = 'pitcher_turn';
+
+  broadcast(room, 'hit:result', { outcome, label });
+  broadcast(room, 'count:update', {
+    strikes: count.strikes,
+    balls: count.balls,
+    outs: count.outs,
+    score: count.score,
+  });
+
+  if (event === 'inning_over') handleInningOver(room);
 }
 
 function handleInningOver(room) {
