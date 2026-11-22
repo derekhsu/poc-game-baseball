@@ -47,7 +47,7 @@ describe('createRoom', () => {
       strikes: 0,
       balls: 0,
       outs: 0,
-      score: { pitcher: 0, batter: 0 },
+      score: { host: 0, guest: 0 },
     });
   });
 
