@@ -6,29 +6,45 @@
 
 ## 專案結構
 
-兩個各自獨立的 npm 專案，根目錄沒有 `package.json`，也沒有 workspace 設定。
+三個各自獨立的 npm 專案，根目錄沒有 `package.json`，也沒有 workspace 設定。
 
 ```
-server/                 Node.js WebSocket 伺服器（CommonJS）
-  index.js              啟動 WebSocketServer、事件接線與 JSON 解析（不含遊戲邏輯）
+server/                 遊戲伺服器（CommonJS）；除了 index.js 與 swingLogFile.js，都與 cloudflare/ 共用
+  index.js              本機的 Node.js 伺服器：把 ws 套件接到 gameServer.js、處理 SIGTERM
+  gameServer.js         組成一個遊戲伺服器（連線、訊息、心跳、揮棒紀錄），不碰網路
+  connections.js        每條連線的管理：心跳、人數與訊息頻率上限、壞掉的輸入、關閉的原因
+  config.js             所有上限與間隔的預設值，可用環境變數覆寫
+  rateLimit.js、limitedLog.js  訊息頻率限制；限量的錯誤紀錄
+  swingRecord.js        純函式：把一球整理成一筆匿名的揮棒紀錄
+  swingLogFile.js       把揮棒紀錄附加到檔案（只有 Node.js 伺服器使用）
   messageHandler.js     訊息分派（handleMessage）、換局與結束判定、斷線處理
   room.js               房間的建立與加入、玩家離開（刪除房間），broadcast 與 sendTo
   gameEngine.js         純函式：initialCount（初始計數）、isValidPitch（投球檢查）、resolveAtBat（判定）、applyResult（計數）、determineWinner（勝負）
   battedBall.js         純函式：擊球方向、仰角、初速，落點與守備判定
   test/                 node:test 測試（*.test.js）；helpers/ 為測試輔助程式
+cloudflare/             線上版的轉接層與部署設定（ESM），wrangler 只裝在這裡
+  src/index.js          Worker 與 Durable Object：把 Cloudflare 的 WebSocket 接到 gameServer.js
+  src/swingLogDb.js     揮棒紀錄寫進 SQLite 與匯出
+  wrangler.jsonc        Cloudflare 的設定
+  scripts/              部署前檢查動畫檔
+  test/                 以本機模擬環境執行的端對端測試
 client/                 Vite + React 19（ESM）
-  src/connection.js     與伺服器的連線：中斷通知與自動重試（不碰 DOM 與 store）
+  src/connection.js     與伺服器的連線：斷網偵測、中斷通知與自動重試（不碰 DOM 與 store）
+  src/serverUrl.js      純函式：伺服器的 WebSocket 位址
+  src/modelLoader.js    下載檔案的進度、停滯逾時與重試（不碰 DOM 與 three.js）
   src/socket.js         分享連結自動加入、離開頁面時關閉連線，伺服器訊息 → store
   src/resultHold.js     判定後的停留（球飛行與大字）與訊息排隊（不碰 DOM 與 WebSocket）
   src/store/            zustand 全域狀態（useGameStore）
   src/store/scoreSelectors.js  純函式：席位 → 「你 / 對手」的分數與勝負
-  src/components/       Lobby / Game / GameOver / ScoreBoard / ResultBanner
+  src/components/       Lobby / Loading（等雙方載入）/ Game / GameOver / ScoreBoard / ResultBanner
+  src/components/errorText.js   純函式：錯誤代碼 → 中文說明
   src/components/resultText.js  純函式：判定結果 → 大字、顏色與揮棒動畫
   src/pitcher/          投手 UI、棒球虛影（AimBall）與 usePitching（自由選落點 → 球種 → 力量條）
   src/pitcher/pitchMenu.js  純函式：八種球的選單、數字鍵與箭頭方向
   src/batter/           打者 UI 與 useBatting（按住蓄力 → 放開揮棒）
   src/batter/swingInput.js  純函式：放開左鍵時算揮棒、取消或忽略，以及蓄力的起算點
   src/scene/            R3F 場景：球場、球、軌跡、角色、兩種攝影機
+  src/scene/playerAssets.js 球員模型與動畫，進大廳就開始載入
   src/scene/strikeZone.js   好球帶尺寸與球的落點（好球框、球路、瞄準共用）
   src/scene/pitchPath.js    純函式：球種參數、飛行時間、球的位置、自動判定的時限
   src/scene/pitchTiming.js  投球動畫時刻、出手位置，由 startedAt 換算離手後的秒數
@@ -42,9 +58,11 @@ client/                 Vite + React 19（ESM）
   src/scene/Outfield.jsx    界外線、全壘打牆、守備員與守備圈；FieldCamera.jsx 為兩端共用的球場鏡頭
   src/scene/playerModel.js  假人依骨頭分區上色、背號、TEAMS 隊伍配色
   src/scene/playerGear.js   帽、頭盔、手套、球棒、手上的球與衣料外殼（three.js 幾何體，掛在骨頭上）
+  public/_headers       Cloudflare 靜態檔的快取標頭
   public/models/        執行時載入的 Mixamo FBX 動畫（不進版控，取得方式見 README.md）
 assets/                 FBX 原始檔（public/models 的來源，未被程式引用，不進版控）
 docs/pm/                PRD、ADR、使用者故事等產品文件
+docs/deployment.md      部署到 Cloudflare 的步驟
 docs/plans/             實作計畫
 docs/qa/                實機測試報告與截圖
 conductor/              Conductor 的開發流程文件：workflow.md（流程）、tech-stack.md、product.md、
@@ -63,11 +81,17 @@ cd server && npm run test:coverage    # 加上覆蓋率報表與 80% 門檻
 cd client && npm install && npm run dev
 cd client && npm run build      # 產出 dist/
 cd client && npm test           # node:test，只測不依賴 DOM 的純函式
+
+# 線上版（Cloudflare），先在 client/ 與 cloudflare/ 各執行一次 npm install；不需要登入
+cd cloudflare && npm run dev    # 本機模擬環境 http://localhost:8293，會先檢查動畫檔並建置網頁
+cd cloudflare && npm test       # 以模擬環境執行端對端測試，也會重新建置 client/dist
 ```
 
-- 用戶端的伺服器位址來自 `VITE_WS_URL`。`client/.env.development` 只在 `npm run dev` 時生效；`npm run build` 要另外設定，否則會退回 `ws://localhost:8080`。
+- 部署步驟見 `docs/deployment.md`。**不可自行登入、部署或建立線上資源**，由使用者執行。
+
+- 用戶端的伺服器位址來自 `VITE_WS_URL`。`client/.env.development` 只在 `npm run dev` 時生效；`npm run build` 沒有設定時連到同一個網址的 `/ws`（https 用 wss）。
 - VS Code 的 `🎮 Baseball 1v1 (Server + Client)` compound 設定可同時啟動兩者。
-- **伺服器有自動化測試**（`node:test` + `node:assert/strict`，需要 Node.js `>=22.12.0`）。修改 `server/` 後執行 `cd server && npm run test:coverage`；line / branch / function 的 80% 門檻比對的是報表最後一列「all files」的合計值，不是逐檔比對，個別檔案是否達標要看報表中該檔案那一列。`server/index.js` 只在端對端測試的子行程中執行，不計入覆蓋率。
+- **伺服器有自動化測試**（`node:test` + `node:assert/strict`，需要 Node.js `>=22.12.0`）。修改 `server/` 後執行 `cd server && npm run test:coverage`；line / branch / function 的 80% 門檻比對的是報表最後一列「all files」的合計值，不是逐檔比對，個別檔案是否達標要看報表中該檔案那一列。`server/index.js` 只在端對端測試的子行程中執行，子行程以 SIGTERM 正常結束時才會計入覆蓋率。
 - **用戶端只有純函式的自動化測試**（`client/test/`）。畫面與互動仍要用 `cd client && npm run build` 加上實際開兩個瀏覽器視窗對戰來驗證；兩個視窗要並排，切到背景的分頁會停止更新畫面。
 - 目前**沒有 lint 指令**（`client/.oxlintrc.json` 存在，但 oxlint 未列入相依套件）。
 
@@ -75,20 +99,27 @@ cd client && npm test           # node:test，只測不依賴 DOM 的純函式
 
 **伺服器是唯一的判定來源。** 用戶端只送出輸入，結果一律由伺服器計算後廣播，不要在用戶端自行判定好壞球或安打。
 
-房間狀態機（`room.state`）：`waiting → pitcher_turn ⇄ ball_in_flight → game_over`。伺服器會忽略與當前狀態不符的訊息，也只接受目前投手的 `pitch:throw`，以及目前打者的 `swing:attempt` 與 `pitch:no_swing`。
+**同一份伺服器程式在兩個環境執行**：本機是 Node.js，線上是 Cloudflare 的 Durable Object。`gameServer.js` 與它引用的檔案不可使用 `node:` 模組或 `ws` 套件專屬的功能，連線只用標準的 `readyState`、`send`、`close`。
+
+房間狀態機（`room.state`）：`waiting → loading → pitcher_turn ⇄ ball_in_flight → game_over`。伺服器會忽略與當前狀態不符的訊息，也只接受目前投手的 `pitch:throw`，以及目前打者的 `swing:attempt` 與 `pitch:no_swing`。
 
 訊息格式為 `{ type, ...payload }` 的 JSON：
 
 | 方向 | type | 內容 |
 |---|---|---|
+| C→S | `heartbeat` | —（收到心跳就回覆） |
+| C→S | `ping` | —（一段時間沒收到心跳時詢問） |
+| C→S | `player:loaded` | —（模型載入完成，每次連上都要送） |
 | C→S | `room:create` | — |
 | C→S | `room:join` | `roomId` |
 | C→S | `pitch:throw` | `pitchType`, `targetX`, `targetY`, `speed` |
 | C→S | `swing:attempt` | `timing`, `directionX`, `directionY`, `power` |
 | C→S | `pitch:no_swing` | — |
+| S→C | `heartbeat` / `pong` | — |
 | S→C | `room:created` | `roomId`, `role`, `seat`（固定為 `host`） |
-| S→C | `room:error` | `error`（`room_not_found` / `room_full`） |
-| S→C | `game:ready` | `role`, `seat`（各自收到自己的席位） |
+| S→C | `room:error` | `error`（`room_not_found` / `room_full` / `room_limit`） |
+| S→C | `room:loading` | `role`, `seat`, `opponentLoaded`（雙方到齊但有人還沒載入完） |
+| S→C | `game:ready` | `role`, `seat`（各自收到自己的席位；雙方都載入完才送，收到就開始） |
 | S→C | `pitch:incoming`（打者）/ `pitch:confirmed`（投手） | 球路資料 / — |
 | S→C | `hit:result` | `outcome`（`strike`/`ball`/`foul`/`hit`/`home_run`/`fly_out`/`ground_out`）, `label`, `swung`（有沒有揮棒）, `play`（球飛出去才有：`direction`, `angle`, `speed`, `height`, `airSec`, `rollSpeed`, `rollSec`, `sec`, `by`） |
 | S→C | `count:update` | `strikes`, `balls`, `outs`, `score`（`{ host, guest }`） |
@@ -98,9 +129,11 @@ cd client && npm test           # node:test，只測不依賴 DOM 的純函式
 
 `score` 一律是以席位為鍵的 `{ host, guest }`，`winner` 是 `host`、`guest` 或 `draw`，都由伺服器決定。
 
+連線由伺服器主動關閉時，原因在關閉代碼（4000 到 4004）與 `reason`，清單是 `connections.js` 的 `CLOSE`，說明文字在 `errorText.js`。
+
 新增或修改訊息時，`server/messageHandler.js` 的 `handleMessage` 與 `client/src/socket.js` 的 `handleServerMessage` 必須同步更新。
 
-用戶端有兩層狀態：`gamePhase`（`lobby`/`waiting`/`playing`/`game_over`，決定 `App.jsx` 顯示哪個畫面）與 `gameState`（`pitcher_turn`/`ball_in_flight`，對應伺服器的房間狀態）。
+用戶端有兩層狀態：`gamePhase`（`lobby`/`waiting`/`loading`/`playing`/`game_over`，決定 `App.jsx` 顯示哪個畫面）與 `gameState`（`pitcher_turn`/`ball_in_flight`，對應伺服器的房間狀態）。
 
 場景座標：本壘在原點附近，投手丘在 `z = -18.4`，打者站在 `[-1.18, 0, 0.5]`（動畫是右打，所以站在 -x 側）。`targetX` / `targetY` 是好球帶正規化座標，`[-1, 1]` 內為好球。相機預設朝 -z。打者鏡頭架在本壘正後方偏高處 `[0.75, 2.55, 10]`，以長焦（fov 22.5）看向本壘，+x 在畫面右側，畫面看得到自己的打者、完整好球帶與投手；投手鏡頭仿轉播的中外野鏡頭，架在離本壘 120 公尺、偏左外野 5 度處，以極長焦（fov 2.35）看向本壘，投手與打者的大小接近；`near` 60、`far` 200，範圍外的東西不會畫出來。
 
@@ -134,10 +167,17 @@ cd client && npm test           # node:test，只測不依賴 DOM 的純函式
 - `Character.jsx` 以 `idle.fbx` 的骨架當模型，其餘 FBX 只取動畫片段；新增動畫時需使用同一套 Mixamo 骨架。`idle.fbx` 是打者的握棒姿勢，投手待機改用 `pitcher.fbx` 開頭的站姿。複製模型必須用 `SkeletonUtils.clone`，`Object3D.clone()` 不會重新綁定骨架，角色會以原始比例停在原點且不會動。
 - **隊伍顏色與背號跟著席位，不跟著角色。** `Game.jsx` 由 `role` 與 `seat` 推得投手、打者各是哪個席位，`TEAMS` 定義 `host`（紅 18）與 `guest`（藍 27）；換局時只換顏色，不重建模型。球具位置、分區界線與球棒握點都是依現有假人的綁定姿勢（公分）與三段動畫量出來的，換模型或動畫時要重新量。
 - **repo 是公開的，Mixamo 的 FBX 不可提交**（授權不允許散布原始檔），根目錄的 `.gitignore` 已排除 `*.fbx`；轉成其他格式的動畫檔也一樣。提交前確認沒有密碼、金鑰或個人資料。
-- `server/node_modules` 已被提交進版控，`server/` 沒有自己的 `.gitignore`。
+- `server/node_modules` 已被提交進版控，`server/` 沒有自己的 `.gitignore`；`cloudflare/node_modules` 不進版控，不可把 wrangler 裝進 `server/`。
 - **分享連結只自動加入一次。** `socket.js` 在載入頁面時讀取 `?room=`，連線成功後送出一次 `room:join`，並把 `?room=` 從網址移除，所以斷線回到大廳或重新整理都不會再加入。代碼轉大寫只在用戶端做，伺服器是完全比對。（QA S2-4 的修正）
 - **任何一方離開，房間就會刪除，也沒有重連機制。** 斷線、建立新房或加入別的房間都算離開（`messageHandler.js` 的 `leaveRoom`）：另一方收到 `opponent:disconnected` 並回到大廳，舊代碼之後得到 `room_not_found`。加入失敗時保留原本的房間；加入自己的房間會得到 `room_full`。（QA S1-5、S2-5 的修正）
-- **離開頁面要主動關閉連線。** 瀏覽器可能把頁面放進上一頁快取（bfcache），連線不會自己關閉，所以 `socket.js` 在 `pagehide` 時關閉，從快取還原（`pageshow` 且 `persisted`）時回到大廳並重新連線。伺服器沒有心跳檢查，斷網等不會送出關閉訊號的情況，雙方都不會知道，仍可能一直等。
+- **離開頁面要主動關閉連線。** 瀏覽器可能把頁面放進上一頁快取（bfcache），連線不會自己關閉，所以 `socket.js` 在 `pagehide` 時關閉，從快取還原（`pageshow` 且 `persisted`）時回到大廳並重新連線。
+- **斷網靠應用層的心跳偵測。** 伺服器每 10 秒送 `heartbeat`，用戶端收到就回覆；連續兩次沒有回覆，第三次就視為離開（20 到 30 秒）。用戶端約 20 秒沒收到訊息先送 `ping`，30 秒仍沒有回應才算斷線。兩端都只數次數、不比對時間，背景分頁與休眠才不會誤判。協定層的 ping 在 Cloudflare 不能用，瀏覽器也看不到。
+- **收到第一則心跳才算連上**，不是 `onopen`：人數已滿時伺服器會先接受再關閉，才能告知原因。
+- **不要在比賽或等待對手時用 `alert`。** 它會停住整個頁面，無法回覆心跳，超過 20 秒就可能被當成斷線。
+- **雙方的模型都載入完才開始**，由伺服器把關（房間狀態 `loading`，期間的投球一律忽略）。載入狀態跟著連線，不跟著房間，所以每次重新連線都要再送 `player:loaded`；模型本身整個頁面只載入一次。`Character.jsx` 用 `getPlayerModel` 直接取得，不可在載入完成前掛載 `Game`。
+- **壞掉的輸入只關閉那條連線**：不合法的訊框、過大的訊息、不是 JSON 物件。新增連線事件時記得 `ws` 的 `error` 一定要監聽，否則整個程序會結束。錯誤紀錄有限量，不可寫入訊息內容或 IP。
+- **線上版只能有一個 Durable Object，也不可改用休眠版的 WebSocket**（`ctx.acceptWebSocket`），房間在記憶體裡，休眠後會消失。沒有人連線時要停掉心跳計時器，否則會一直佔用免費額度。更新版本會中斷進行中的比賽。
+- **揮棒紀錄是匿名的**：不可加入 IP、User-Agent、房間代碼。Cloudflare 免費方案每天只能寫 100,000 列，超過會讓整個伺服器當天無法啟動，所以 `SWING_LOG_MAX_ROWS` 是總筆數上限，不可調到接近這個數字。Node.js 伺服器要設定 `SWING_LOG_FILE` 才會寫檔。
 - **自己的連線中斷時回到大廳並顯示提示**（store 的 `connectionLost`），等待對手與比賽中都一樣；結束畫面保留結果，但最後一球的大字停留中斷線會直接回大廳。只有連上後意外中斷才算，連不上、主動關閉與舊連線遲到的事件都不算。大廳依 `connectionStatus` 停用按鈕，自動重試間隔在 `connection.js` 的 `RETRY_DELAYS_MS`。`send` 在沒連上時會直接丟掉訊息，新增操作時要確定斷線後不會停在等待畫面。
 - **「再來一局」會把對手踢回大廳（QA S2-6，尚未修正）。** 它只是重新整理頁面，等同離開房間，還在看結果的對手會跳出斷線提示。
 - **新的一場從 `resetMatch` 開始。** 斷線或打完後可以不重新整理就再開一場，所以收到 `game:ready` 時由 store 的 `resetMatch` 清掉上一場的狀態；store 新增與單場比賽有關的欄位時，要一併加進 `resetMatch`（QA S1-4，已修復）。
@@ -145,7 +185,7 @@ cd client && npm test           # node:test，只測不依賴 DOM 的純函式
 
 ## 慣例
 
-- 伺服器用 CommonJS（`require`），用戶端用 ESM，不要混用。
+- `server/` 用 CommonJS（`require`），`client/` 與 `cloudflare/` 用 ESM，不要混用。
 - 遊戲規則放在 `gameEngine.js` 並維持純函式（不碰 ws、不改傳入的物件）；修改時同步更新 `server/test/gameEngine.test.js`。
 - 互動邏輯寫成 hook（`usePitching` / `useBatting`），元件只負責畫面；3D 物件放 `scene/`，HTML 疊加層放 `components/`。
 - 以 Conductor track 進行的工作依 `conductor/workflow.md` 執行（先寫測試、逐項任務 commit）；變更技術棧前先更新 `conductor/tech-stack.md`。

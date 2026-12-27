@@ -17,7 +17,9 @@ cd server && npm install && node index.js     # ws://localhost:8080
 cd client && npm install && npm run dev       # http://localhost:5173
 ```
 
-開啟前要先準備下面的動畫檔，否則進入比賽後看不到球場與球員。
+開啟前要先準備下面的動畫檔，否則大廳會顯示載入失敗，無法開始比賽。
+
+放到網路上給別人玩（Cloudflare 免費方案）的步驟見 [docs/deployment.md](docs/deployment.md)。
 
 ## 動畫檔
 
@@ -39,7 +41,7 @@ cd server && npm test
 cd client && npm test
 ```
 
-測試不需要動畫檔。
+以上測試不需要動畫檔。`cloudflare/` 的測試會建置網頁，所以需要。
 
 ## 文件
 
