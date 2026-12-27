@@ -1,0 +1,7 @@
+.DS_Store
+
+# Mixamo 的原始動畫檔不能散布，請自行下載，見 README.md
+*.fbx
+
+# 工具自動產生的紀錄
+conductor/.conductor_session_log

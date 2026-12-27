@@ -42,8 +42,8 @@ client/                 Vite + React 19（ESM）
   src/scene/Outfield.jsx    界外線、全壘打牆、守備員與守備圈；FieldCamera.jsx 為兩端共用的球場鏡頭
   src/scene/playerModel.js  假人依骨頭分區上色、背號、TEAMS 隊伍配色
   src/scene/playerGear.js   帽、頭盔、手套、球棒、手上的球與衣料外殼（three.js 幾何體，掛在骨頭上）
-  public/models/        執行時載入的 Mixamo FBX 動畫
-assets/                 FBX 原始檔（public/models 的來源，未被程式引用）
+  public/models/        執行時載入的 Mixamo FBX 動畫（不進版控，取得方式見 README.md）
+assets/                 FBX 原始檔（public/models 的來源，未被程式引用，不進版控）
 docs/pm/                PRD、ADR、使用者故事等產品文件
 docs/plans/             實作計畫
 docs/qa/                實機測試報告與截圖
@@ -133,7 +133,8 @@ cd client && npm test           # node:test，只測不依賴 DOM 的純函式
 - **球路只定義在 `client/src/scene/pitchPath.js`。** 球一定抵達 `targetX` / `targetY`，過本壘再飛 0.8 m 後隱藏。新增或改名球種時，`pitchPath.js`、`pitchMenu.js` 與 `server/gameEngine.js` 的清單要一起改（測試會比對）；落點上限 1.6 也在 `gameEngine.js` 與 `pitcherView.js` 各有一份。
 - `Character.jsx` 以 `idle.fbx` 的骨架當模型，其餘 FBX 只取動畫片段；新增動畫時需使用同一套 Mixamo 骨架。`idle.fbx` 是打者的握棒姿勢，投手待機改用 `pitcher.fbx` 開頭的站姿。複製模型必須用 `SkeletonUtils.clone`，`Object3D.clone()` 不會重新綁定骨架，角色會以原始比例停在原點且不會動。
 - **隊伍顏色與背號跟著席位，不跟著角色。** `Game.jsx` 由 `role` 與 `seat` 推得投手、打者各是哪個席位，`TEAMS` 定義 `host`（紅 18）與 `guest`（藍 27）；換局時只換顏色，不重建模型。球具位置、分區界線與球棒握點都是依現有假人的綁定姿勢（公分）與三段動畫量出來的，換模型或動畫時要重新量。
-- `server/node_modules` 已被提交進版控，且根目錄與 `server/` 都沒有 `.gitignore`；`git add` 時留意 `.DS_Store` 與體積大的 FBX。
+- **repo 是公開的，Mixamo 的 FBX 不可提交**（授權不允許散布原始檔），根目錄的 `.gitignore` 已排除 `*.fbx`；轉成其他格式的動畫檔也一樣。提交前確認沒有密碼、金鑰或個人資料。
+- `server/node_modules` 已被提交進版控，`server/` 沒有自己的 `.gitignore`。
 - **分享連結只自動加入一次。** `socket.js` 在載入頁面時讀取 `?room=`，連線成功後送出一次 `room:join`，並把 `?room=` 從網址移除，所以斷線回到大廳或重新整理都不會再加入。代碼轉大寫只在用戶端做，伺服器是完全比對。（QA S2-4 的修正）
 - **任何一方離開，房間就會刪除，也沒有重連機制。** 斷線、建立新房或加入別的房間都算離開（`messageHandler.js` 的 `leaveRoom`）：另一方收到 `opponent:disconnected` 並回到大廳，舊代碼之後得到 `room_not_found`。加入失敗時保留原本的房間；加入自己的房間會得到 `room_full`。（QA S1-5、S2-5 的修正）
 - **離開頁面要主動關閉連線。** 瀏覽器可能把頁面放進上一頁快取（bfcache），連線不會自己關閉，所以 `socket.js` 在 `pagehide` 時關閉，從快取還原（`pageshow` 且 `persisted`）時回到大廳並重新連線。伺服器沒有心跳檢查，斷網等不會送出關閉訊號的情況，雙方都不會知道，仍可能一直等。
