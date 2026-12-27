@@ -4,8 +4,10 @@ import { createConnection } from './connection';
 import { createResultHold, getHoldTimes } from './resultHold';
 import { getBatterSwing } from './components/resultText';
 import { getContactDelay } from './scene/pitchTiming';
+import { loadPlayerModels } from './scene/playerAssets';
+import { getServerUrl } from './serverUrl';
 
-const WS_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:8080';
+const WS_URL = getServerUrl(import.meta.env.VITE_WS_URL, window.location);
 
 // 判定後的停留：球飛行與大字顯示期間，換局、結束與下一球先排隊
 const resultHold = createResultHold({
@@ -24,20 +26,39 @@ function readRoomParam() {
 
 const connection = createConnection({
   createSocket: () => new WebSocket(WS_URL),
-  onStatus: (status) => useGameStore.getState().setConnectionStatus(status),
-  onOpen: joinFromShareLink,
+  onStatus: (status, reason) => useGameStore.getState().setConnectionStatus(status, reason),
+  onOpen: handleOpen,
   onLost: handleConnectionLost,
   onMessage: (msg) => resultHold.receive(msg),
 });
 export const { connect, retryNow } = connection;
 
+function handleOpen() {
+  // 載入狀態記在伺服器的連線上，每次重新連線都要再回報
+  if (useGameStore.getState().modelLoad.status === 'ready') send('player:loaded');
+  joinFromShareLink();
+}
+
+// 連上之後才載入完成時回報
+useGameStore.subscribe((state, previous) => {
+  if (state.modelLoad.status === 'ready' && previous.modelLoad.status !== 'ready') send('player:loaded');
+});
+
 // 自己的連線中斷：伺服器會刪除房間，這一場無法繼續，回到大廳並顯示提示。
 // 大廳只需要更新連線狀態；結束畫面保留結果
-function handleConnectionLost() {
-  const { gamePhase } = useGameStore.getState();
-  if (gamePhase !== 'waiting' && gamePhase !== 'playing') return;
+function handleConnectionLost(reason) {
+  const store = useGameStore.getState();
+  if (reason === 'too_many_messages') store.setLobbyError(reason);
+  if (!['waiting', 'loading', 'playing'].includes(store.gamePhase)) return;
   returnToLobby();
-  useGameStore.getState().setConnectionLost(true);
+  store.setConnectionLost(true);
+}
+
+/** 自己離開房間：關閉連線就會通知對手，再重新連線回到大廳 */
+export function leaveRoom() {
+  connection.close();
+  returnToLobby();
+  connect();
 }
 
 // 房間已經不在：清掉這一場的所有狀態，回到大廳
@@ -75,6 +96,7 @@ window.addEventListener('pageshow', (event) => {
   if (!event.persisted) return;
   returnToLobby();
   connect();
+  loadPlayerModels(); // 離開時還沒載入完的話，下載可能已被中斷
 });
 
 export function send(type, payload = {}) {
@@ -86,12 +108,20 @@ function handleServerMessage(msg) {
 
   switch (msg.type) {
     case 'room:created':
+      store.setLobbyError(null);
       store.setRoom(msg.roomId, msg.role);
       store.setSeat(msg.seat);
       store.setGamePhase('waiting');
       break;
     case 'room:error':
-      alert(`Room error: ${msg.error}`);
+      store.setLobbyError(msg.error);
+      break;
+    case 'room:loading':
+      // 雙方到齊，但還有人沒載入完；之後每次狀態改變都會再收到，全部載入完才是 game:ready
+      store.setRoom(store.roomId, msg.role);
+      store.setSeat(msg.seat);
+      store.setOpponentLoaded(msg.opponentLoaded);
+      store.setGamePhase('loading');
       break;
     case 'game:ready':
       store.setRoom(store.roomId, msg.role);

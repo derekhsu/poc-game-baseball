@@ -1,0 +1,28 @@
+{
+  // Cloudflare 免費方案的設定，部署步驟見 docs/deployment.md。
+  // 這個檔案是公開的，不可放帳號代號、金鑰或個人資料。
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "baseball-1v1",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-25",
+  "send_metrics": false,
+  "workers_dev": true,
+  "preview_urls": false,
+  // 不收集執行紀錄，裡面會有玩家的 IP；要查問題時用 npx wrangler tail 即時看
+  "observability": { "enabled": false },
+
+  // 每次 dev 與 deploy 之前都會執行：檢查動畫檔並建置網頁，所以不會部署到缺檔或舊的版本
+  "build": { "command": "npm run build", "watch_dir": "src" },
+
+  // 網頁與動畫檔。沒有 run_worker_first，符合的請求不會執行 Worker，也就不計入請求額度
+  "assets": { "directory": "../client/dist" },
+
+  // 整個遊戲只用一個 Durable Object，房間都在它的記憶體裡
+  "durable_objects": {
+    "bindings": [{ "name": "GAME", "class_name": "GameObject" }],
+    // 更新後立刻換成新程式：預設會讓舊程式再跑最多 5 分鐘，新網頁會連到舊伺服器
+    "code_update_strategy": { "mode": "immediate" }
+  },
+  // 免費方案只能用 sqlite
+  "exports": { "GameObject": { "type": "durable-object", "storage": "sqlite" } }
+}

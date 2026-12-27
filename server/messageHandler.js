@@ -1,10 +1,42 @@
 // server/messageHandler.js
-const { createRoom, getJoinError, joinRoom, getRoomByWs, removePlayer, broadcast, sendTo } = require('./room');
+const { createRoom, countRooms, getJoinError, joinRoom, getRoomByWs, removePlayer, broadcast, sendTo } = require('./room');
 const { isValidPitch, resolveAtBat, applyResult, determineWinner } = require('./gameEngine');
+
+// 由 gameServer.js 在啟動時設定；單元測試不設定就沒有上限，也不記錄
+let maxRooms = Infinity;
+let onPitchResolved = () => {};
+
+/**
+ * @param {object} options
+ * @param {number} [options.maxRooms] 同時存在的房間上限
+ * @param {(room: object, swing: object | null, result: object) => void} [options.onPitchResolved]
+ *   每一球判定後、更新計數前呼叫一次
+ */
+function configure(options) {
+  ({ maxRooms = Infinity, onPitchResolved = () => {} } = options);
+}
 
 function handleMessage(ws, msg) {
   switch (msg.type) {
+    case 'heartbeat': // 用戶端對心跳的回覆；有收到就夠了，由 connections.js 計算
+      break;
+    case 'ping': // 用戶端一段時間沒收到心跳時，用來確認連線還在不在
+      sendTo(ws, 'pong', {});
+      break;
+    case 'player:loaded': {
+      // 跟著連線而不是房間：換房或再開一場時不必重送
+      if (ws._isLoaded) return;
+      ws._isLoaded = true;
+      const room = getRoomByWs(ws);
+      if (room?.state === 'loading') startWhenLoaded(room);
+      break;
+    }
     case 'room:create': {
+      // 自己原本的房間會先刪除，不佔名額
+      if (countRooms() - (getRoomByWs(ws) ? 1 : 0) >= maxRooms) {
+        sendTo(ws, 'room:error', { error: 'room_limit' });
+        return;
+      }
       leaveRoom(ws);
       const room = createRoom(ws);
       // seat 一律取自連線的 _seat（由 room.js 指定），不在這裡寫死
@@ -20,8 +52,8 @@ function handleMessage(ws, msg) {
       }
       leaveRoom(ws);
       const { room } = joinRoom(msg.roomId, ws);
-      sendTo(room.pitcher, 'game:ready', { role: 'pitcher', seat: room.pitcher._seat });
-      sendTo(room.batter, 'game:ready', { role: 'batter', seat: room.batter._seat });
+      room.matchId = crypto.randomUUID();
+      startWhenLoaded(room);
       break;
     }
     case 'pitch:throw': {
@@ -29,7 +61,7 @@ function handleMessage(ws, msg) {
       if (!room || room.pitcher !== ws || room.state !== 'pitcher_turn') return;
       // 不合法就忽略：房間仍在 pitcher_turn，投手可以重投，不會卡住
       if (!isValidPitch(msg)) return;
-      room.currentPitch = { type: msg.pitchType, targetX: msg.targetX, targetY: msg.targetY };
+      room.currentPitch = { type: msg.pitchType, targetX: msg.targetX, targetY: msg.targetY, speed: msg.speed };
       room.state = 'ball_in_flight';
       sendTo(room.batter, 'pitch:incoming', {
         pitchType: msg.pitchType,
@@ -62,6 +94,25 @@ function handleMessage(ws, msg) {
 }
 
 /**
+ * 雙方的模型都載入完才開始，否則網路慢的一方看不到第一球；還沒的話告訴雙方目前的狀態。
+ * @param {object} room 雙方都已加入、狀態為 loading 的房間
+ * @returns {void}
+ */
+function startWhenLoaded(room) {
+  const { pitcher, batter } = room;
+  const isReady = Boolean(pitcher._isLoaded && batter._isLoaded);
+  if (isReady) room.state = 'pitcher_turn';
+  for (const [ws, role] of [[pitcher, 'pitcher'], [batter, 'batter']]) {
+    const player = { role, seat: ws._seat };
+    if (isReady) sendTo(ws, 'game:ready', player);
+    else {
+      const opponent = ws === pitcher ? batter : pitcher;
+      sendTo(ws, 'room:loading', { ...player, opponentLoaded: Boolean(opponent._isLoaded) });
+    }
+  }
+}
+
+/**
  * 判定目前這一球的結果、更新計數並廣播給雙方；第三個出局時接著處理換局或比賽結束。
  * 呼叫前須先確認房間狀態為 ball_in_flight。
  * @param {object} room 房間（見 room.js 的 createRoom）
@@ -70,7 +121,9 @@ function handleMessage(ws, msg) {
  */
 function resolvePitch(room, swing) {
   const pitch = room.currentPitch;
-  const { outcome, label, play } = resolveAtBat(pitch, swing);
+  const result = resolveAtBat(pitch, swing);
+  const { outcome, label, play } = result;
+  onPitchResolved(room, swing, result);
   const { count, event } = applyResult(room.count, outcome, room.battingSeat);
   room.count = count;
   room.state = 'pitcher_turn';
@@ -132,4 +185,4 @@ function handleDisconnect(ws) {
   leaveRoom(ws);
 }
 
-module.exports = { handleMessage, handleInningOver, handleDisconnect };
+module.exports = { configure, handleMessage, handleInningOver, handleDisconnect };

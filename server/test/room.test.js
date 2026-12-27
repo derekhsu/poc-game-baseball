@@ -124,7 +124,7 @@ describe('joinRoom', () => {
     assert.equal(third._role, undefined);
   });
 
-  it('成功時回傳 { room }，設定 batter、_role、_roomId，state 變為 pitcher_turn', () => {
+  it('成功時回傳 { room }，設定 batter、_role、_roomId，state 變為 loading', () => {
     const pitcher = createFakeWs();
     const batter = createFakeWs();
     const room = createRoom(pitcher);
@@ -137,7 +137,7 @@ describe('joinRoom', () => {
     assert.equal(room.pitcher, pitcher);
     assert.equal(batter._role, 'batter');
     assert.equal(batter._roomId, room.id);
-    assert.equal(room.state, 'pitcher_turn');
+    assert.equal(room.state, 'loading');
   });
 
   it("成功時加入的連線 _seat 為 'guest'，建立方的 _seat 仍為 'host'，battingSeat 不變", () => {

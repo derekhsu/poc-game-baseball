@@ -3,11 +3,15 @@ import { create } from 'zustand';
 
 export const useGameStore = create((set) => ({
   connectionStatus: 'connecting', // 'connecting' | 'open' | 'offline'，與伺服器的連線；offline 時會自動重試
+  offlineReason: '', // 伺服器主動關閉連線的原因（例如 'server_full'），一般斷線為空字串；文字見 errorText.js
   connectionLost: false, // 比賽或等待對手時連線中斷，大廳要顯示提示；開始下一個動作後清除
+  lobbyError: null, // 大廳要顯示的錯誤代碼（room:error 的 error 等），開始下一個動作後清除
+  modelLoad: { status: 'idle', progress: null, error: null }, // 自己的模型載入狀態，見 modelLoader.js；與單場比賽無關
+  opponentLoaded: false, // 等待開始時（gamePhase 為 loading），對手是否已載入完
   roomId: null,
   role: null,           // 'pitcher' | 'batter'，目前的角色，每半局交換
   seat: null,           // 'host' | 'guest' | null，席位：建立房間為 host、加入為 guest，整場不變
-  gamePhase: 'lobby',   // 'lobby' | 'waiting' | 'playing' | 'game_over'
+  gamePhase: 'lobby',   // 'lobby' | 'waiting' | 'loading' | 'playing' | 'game_over'
   gameState: 'pitcher_turn', // 'pitcher_turn' | 'ball_in_flight'
   count: { strikes: 0, balls: 0, outs: 0 },
   score: { host: 0, guest: 0 }, // 以席位為鍵；「你 / 對手」的對應見 scoreSelectors.js
@@ -20,7 +24,10 @@ export const useGameStore = create((set) => ({
   swingStartedAt: null, // 開始播 batterSwing 的 performance.now()，兩者一起改；收到結果時用來算球何時離棒
   incomingPitch: null,  // { pitchType, targetX, targetY, speed, startedAt }，startedAt 為收到這一球的 performance.now()
 
-  setConnectionStatus: (status) => set({ connectionStatus: status }),
+  setConnectionStatus: (status, reason = '') => set({ connectionStatus: status, offlineReason: reason }),
+  setLobbyError: (error) => set({ lobbyError: error }),
+  setModelLoad: (modelLoad) => set({ modelLoad }),
+  setOpponentLoaded: (loaded) => set({ opponentLoaded: loaded }),
   setConnectionLost: (lost) => set({ connectionLost: lost }),
   setRoom: (roomId, role) => set({ roomId, role }),
   setSeat: (seat) => set({ seat }),
@@ -42,6 +49,7 @@ export const useGameStore = create((set) => ({
   // 新的一場開始前清掉上一場的比賽狀態；房間、席位、角色與 gamePhase 由呼叫端設定
   resetMatch: () => set({
     connectionLost: false,
+    lobbyError: null,
     gameState: 'pitcher_turn',
     count: { strikes: 0, balls: 0, outs: 0 },
     score: { host: 0, guest: 0 },

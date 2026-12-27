@@ -7,7 +7,7 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { handleMessage, handleInningOver, handleDisconnect } = require('../messageHandler');
+const { configure, handleMessage, handleInningOver, handleDisconnect } = require('../messageHandler');
 const { getRoom } = require('../room');
 const { PITCH_TYPES, resolveAtBat } = require('../gameEngine');
 const { createFakeWs, lastMessage, messagesOfType } = require('./helpers/fakeWs');
@@ -232,7 +232,7 @@ describe('pitch:throw', () => {
     assert.deepEqual(host.sent, [{ type: 'pitch:confirmed' }]);
   });
 
-  it('房間狀態變為 ball_in_flight，並記下這一球（不含 speed）', () => {
+  it('房間狀態變為 ball_in_flight，並記下這一球', () => {
     const { host, room } = startGame();
 
     handleMessage(host, {
@@ -244,7 +244,7 @@ describe('pitch:throw', () => {
     });
 
     assert.equal(room.state, 'ball_in_flight');
-    assert.deepEqual(room.currentPitch, { type: 'curveball', targetX: 0.25, targetY: -0.5 });
+    assert.deepEqual(room.currentPitch, { type: 'curveball', targetX: 0.25, targetY: -0.5, speed: 0.7 });
   });
 
   it('房間還在 waiting 時沒有任何訊息送出，狀態不變', () => {
@@ -1190,4 +1190,97 @@ describe('打擊訊息的角色檢查', () => {
       }
     });
   }
+});
+
+describe('等待雙方載入模型', () => {
+  // host 建立房間、guest 加入；isLoaded 依序為雙方是否已載入
+  function joinWith(hostLoaded, guestLoaded) {
+    const host = createFakeWs({ isLoaded: hostLoaded });
+    const guest = createFakeWs({ isLoaded: guestLoaded });
+    handleMessage(host, { type: 'room:create' });
+    const room = getRoom(lastMessage(host).roomId);
+    handleMessage(guest, { type: 'room:join', roomId: room.id });
+    return { host, guest, room };
+  }
+
+  it('有人還沒載入時送 room:loading，投球被忽略', () => {
+    const { host, guest, room } = joinWith(true, false);
+    assert.equal(room.state, 'loading');
+    assert.deepEqual(lastMessage(host), { type: 'room:loading', role: 'pitcher', seat: 'host', opponentLoaded: false });
+    assert.deepEqual(lastMessage(guest), { type: 'room:loading', role: 'batter', seat: 'guest', opponentLoaded: true });
+    clearSent(host, guest);
+    throwPitch(room);
+    assert.equal(room.state, 'loading');
+    assert.deepEqual([host.sent, guest.sent], [[], []]);
+  });
+
+  it('兩人依序載入完才開始，只送一次 game:ready', () => {
+    const { host, guest, room } = joinWith(false, false);
+    handleMessage(guest, { type: 'player:loaded' });
+    assert.equal(lastMessage(host).opponentLoaded, true);
+    assert.equal(room.state, 'loading');
+    handleMessage(host, { type: 'player:loaded' });
+    assert.equal(room.state, 'pitcher_turn');
+    handleMessage(host, { type: 'player:loaded' });
+    for (const ws of [host, guest]) assert.equal(messagesOfType(ws, 'game:ready').length, 1);
+  });
+
+  it('等待對手加入時就載入完，加入後直接開始；換房不必重新回報', () => {
+    const host = createFakeWs({ isLoaded: false });
+    handleMessage(host, { type: 'player:loaded' });
+    handleMessage(host, { type: 'room:create' });
+    handleMessage(host, { type: 'room:create' });
+    const guest = createFakeWs();
+    handleMessage(guest, { type: 'room:join', roomId: lastMessage(host).roomId });
+    assert.equal(lastMessage(guest).type, 'game:ready');
+    assert.equal(messagesOfType(host, 'room:loading').length, 0);
+  });
+
+  it('比賽中重複回報不會讓比賽重新開始', () => {
+    const { host, room } = startGame();
+    throwPitch(room);
+    clearSent(host);
+    handleMessage(host, { type: 'player:loaded' });
+    assert.equal(room.state, 'ball_in_flight');
+    assert.deepEqual(host.sent, []);
+  });
+
+  it('等待載入時對手離開，照既有流程通知', () => {
+    const { host, guest, room } = joinWith(false, false);
+    handleDisconnect(guest);
+    assert.deepEqual(lastMessage(host), { type: 'opponent:disconnected' });
+    assert.equal(getRoom(room.id), undefined);
+  });
+});
+
+describe('configure', () => {
+  it('房間數達到上限時拒絕建立，自己原本的房間不佔名額', () => {
+    const { countRooms } = require('../room');
+    const { host } = createWaitingRoom();
+    configure({ maxRooms: countRooms() });
+    const other = createFakeWs();
+    handleMessage(other, { type: 'room:create' });
+    assert.deepEqual(other.sent, [{ type: 'room:error', error: 'room_limit' }]);
+    handleMessage(host, { type: 'room:create' });
+    assert.equal(lastMessage(host).type, 'room:created');
+    configure({});
+  });
+
+  it('每一球判定後通知一次，沒揮棒也算；同一場的 matchId 不變', () => {
+    const seen = [];
+    configure({ onPitchResolved: (room, swing, result) => seen.push([room.matchId, swing?.timing ?? null, result.outcome]) });
+    const { room } = startGame();
+    playHit(room);
+    playCalledStrikes(room, 1);
+    handleMessage(room.batter, { type: 'pitch:no_swing' }); // 沒有球，忽略
+    configure({});
+    assert.match(room.matchId, /^[0-9a-f-]{36}$/);
+    assert.deepEqual(seen, [[room.matchId, 1, 'hit'], [room.matchId, null, 'strike']]);
+  });
+});
+
+it('ping 立刻得到 pong', () => {
+  const ws = createFakeWs();
+  handleMessage(ws, { type: 'ping' });
+  assert.deepEqual(ws.sent, [{ type: 'pong' }]);
 });

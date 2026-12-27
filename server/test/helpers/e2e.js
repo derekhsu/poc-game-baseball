@@ -39,13 +39,14 @@ function getFreePort() {
 /**
  * 以子行程啟動 `node index.js`，等標準輸出出現啟動訊息才回傳。
  * @param {number} port
+ * @param {object} [env] 另外指定的環境變數（例如上限與心跳間隔）
  * @returns {Promise<{ child: import('node:child_process').ChildProcess, port: number, url: string }>}
  */
-function startServer(port) {
+function startServer(port, env = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['index.js'], {
       cwd: SERVER_DIR,
-      env: { ...process.env, PORT: String(port) },
+      env: { ...process.env, PORT: String(port), ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     liveChildren.add(child);
@@ -112,6 +113,8 @@ function stopServer(child) {
  *   send: (type: string, payload?: object) => void,
  *   next: () => Promise<object>,
  *   pending: () => object[],
+ *   raw: WebSocket,
+ *   closed: Promise<{ code: number, reason: string }>,
  *   close: () => Promise<void>,
  * }>}
  */
@@ -133,6 +136,10 @@ function connectClient(url, name) {
 
     ws.on('message', (raw) => {
       const msg = JSON.parse(raw);
+      if (msg.type === 'heartbeat') {
+        ws.send(raw.toString()); // 和真正的用戶端一樣回覆；心跳隨時會到，不參與訊息順序的比對
+        return;
+      }
       const waiter = waiters.shift();
       if (!waiter) {
         queue.push(msg);
@@ -143,8 +150,14 @@ function connectClient(url, name) {
     });
     ws.on('close', () => failAll(new Error(`${name} 的連線已關閉`)));
 
+    const closed = new Promise((res) => {
+      ws.once('close', (code, reason) => res({ code, reason: reason.toString() }));
+    });
+
     const client = {
       name,
+      raw: ws, // 需要送出不合法內容或凍結連線的測試才直接使用
+      closed,
       send(type, payload = {}) {
         ws.send(JSON.stringify({ type, ...payload }));
       },

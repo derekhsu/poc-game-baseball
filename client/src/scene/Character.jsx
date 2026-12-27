@@ -1,13 +1,13 @@
 // client/src/scene/Character.jsx
 import { useRef, useEffect, useLayoutEffect, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { useFBX } from '@react-three/drei';
 import { useAnimations } from '@react-three/drei';
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { PITCH_CLIP_RELEASE, SWING_CLIP_START, SWING_FADE_SEC, getFrameTime, getSecondsSinceRelease } from './pitchTiming';
 import { TEAMS, disposePlayer, dressPlayer } from './playerModel';
 import { equipPlayer } from './playerGear';
+import { getPlayerModel } from './playerAssets';
 
 const CLIP_FPS = 30;
 const PITCHER_READY_FRAMES = 6; // 投球動畫開頭站著不動的格數
@@ -15,7 +15,7 @@ const HIT_FRAMES = 60; // 打擊動畫只取到收棒站穩（第 2 秒），後
 const FADE_SEC = 0.3; // 一般動作之間的淡入淡出
 
 /**
- * 角色元件 - 使用 useFBX 載入 Mixamo 動畫
+ * 角色元件 - Mixamo 模型與動畫，比賽開始前已由 playerAssets.js 載入
  * @param {string} role - 'pitcher' | 'batter'
  * @param {'host' | 'guest'} seat - 扮演這個角色的玩家席位，決定隊伍顏色與背號
  * @param {string} animationState - 'idle' | 'pitch' | 'hit' | 'strike'
@@ -28,12 +28,11 @@ export default function Character({ role, seat, animationState = 'idle', pitchSt
   const activeAction = useRef(null); // 目前播放中（或正在淡入）的動畫
   const playedSeat = useRef(seat); // 上次切換動畫時的席位，用來認出換局
 
-  // 載入對應的 FBX 動畫檔
-  // useFBX 在 Suspense 裡自動處理非同步載入
-  const idleFbx = useFBX('/models/idle.fbx');
-  const pitchFbx = useFBX('/models/pitcher.fbx');
-  const hitFbx = useFBX('/models/batter_hit.fbx');
-  const strikeFbx = useFBX('/models/batter_strike.fbx');
+  // 雙方都載入完才會進入比賽畫面，所以這裡一定取得到，而且每次都是同一個物件
+  const idleFbx = getPlayerModel('idle');
+  const pitchFbx = getPlayerModel('pitch');
+  const hitFbx = getPlayerModel('hit');
+  const strikeFbx = getPlayerModel('strike');
 
   // 取出各 FBX 的 animation clips，並重新命名方便辨識
   const animations = useMemo(() => {

@@ -5,44 +5,78 @@
 /** 第 1、2、3… 次重試前的等待時間（毫秒），之後一直用最後一個 */
 export const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000];
 
+/**
+ * 伺服器每 10 秒送一次心跳。這裡每隔 WATCH_MS 看一次「上次檢查後有沒有收到訊息」：
+ * 連續 PROBE_TICKS 次沒有就主動詢問，到 LOST_TICKS 次仍沒有任何回應才算斷線（約 30 秒）。
+ * 只數次數、不比對時間：分頁在背景、提示視窗擋住或電腦休眠時，計時器會停很久才觸發一次，
+ * 比對時間會把正常的連線當成斷線。
+ */
+export const WATCH_MS = 5000;
+export const PROBE_TICKS = 4;
+export const LOST_TICKS = 6;
+
 const OPEN = 1; // WebSocket.OPEN
 
 /**
  * @param {object} options
  * @param {() => WebSocket} options.createSocket 建立一條新的連線
- * @param {(status: 'connecting' | 'open' | 'offline') => void} options.onStatus 狀態更新；自動重試時維持 offline，畫面才不會閃爍
- * @param {() => void} options.onOpen 每次連上時呼叫
- * @param {() => void} options.onLost 連上之後意外中斷，每次中斷只呼叫一次；連不上與主動關閉都不算
+ * @param {(status: 'connecting' | 'open' | 'offline', reason?: string) => void} options.onStatus 狀態更新；
+ *   自動重試時維持 offline，畫面才不會閃爍。reason 是伺服器主動關閉的原因，
+ *   連續多次都連不上時是 'unreachable'，其餘為空字串
+ * @param {() => void} options.onOpen 每次連上時呼叫；收到伺服器的第一則訊息才算連上，因為人數已滿時會先接受再關閉
+ * @param {(reason: string) => void} options.onLost 連上之後意外中斷，每次中斷只呼叫一次；連不上與主動關閉都不算
  * @param {(msg: object) => void} options.onMessage 收到一則訊息
  */
 export function createConnection({ createSocket, onStatus, onOpen, onLost, onMessage }) {
   let current = null; // 使用中的連線，含連線中；中斷或主動關閉後為 null
   let retryTimer = null; // 等待重試時才有值
   let failures = 0; // 上次連上之後，連續重試了幾次
+  let watchTimer = null;
 
   const start = () => {
     const socket = createSocket();
     let opened = false;
+    let silentTicks = 0; // 連續幾次檢查都沒有收到訊息
     current = socket;
 
-    // 已換成新的連線或主動關閉後，舊連線遲到的事件一律忽略
-    socket.onopen = () => {
-      if (current !== socket) return;
-      opened = true;
-      failures = 0;
-      onStatus('open');
-      onOpen();
-    };
-    socket.onmessage = (event) => {
-      if (current === socket) onMessage(JSON.parse(event.data));
-    };
-    socket.onclose = () => {
-      if (current !== socket) return;
+    const finish = (reason) => {
+      clearInterval(watchTimer);
       current = null;
       scheduleRetry();
-      onStatus('offline');
-      if (opened) onLost();
+      onStatus('offline', reason || (failures > RETRY_DELAYS_MS.length ? 'unreachable' : ''));
+      if (opened) onLost(reason);
     };
+
+    // 已換成新的連線或主動關閉後，舊連線遲到的事件一律忽略
+    socket.onmessage = (event) => {
+      if (current !== socket) return;
+      silentTicks = 0;
+      if (!opened) {
+        opened = true;
+        failures = 0;
+        onStatus('open');
+        onOpen();
+      }
+      const msg = JSON.parse(event.data);
+      // 收到心跳就回覆，伺服器才知道這一端還在
+      if (msg.type === 'heartbeat') socket.send('{"type":"heartbeat"}');
+      else if (msg.type !== 'pong') onMessage(msg);
+    };
+    socket.onclose = (event) => {
+      if (current === socket) finish(event?.reason ?? '');
+    };
+
+    // 連線中也一併檢查：網路不通時，瀏覽器可能要好幾分鐘才放棄
+    clearInterval(watchTimer);
+    watchTimer = setInterval(() => {
+      silentTicks += 1;
+      if (silentTicks >= LOST_TICKS) {
+        finish(''); // 不等 onclose：斷網時瀏覽器要很久才會觸發
+        socket.close();
+      } else if (silentTicks >= PROBE_TICKS && socket.readyState === OPEN) {
+        socket.send('{"type":"ping"}');
+      }
+    }, WATCH_MS);
   };
 
   const scheduleRetry = () => {
@@ -78,6 +112,7 @@ export function createConnection({ createSocket, onStatus, onOpen, onLost, onMes
     /** 主動關閉：不通知，也不重試 */
     close() {
       cancelRetry();
+      clearInterval(watchTimer);
       const socket = current;
       current = null;
       socket?.close();

@@ -26,6 +26,7 @@ describe('端對端：走完一場比賽', { timeout: SUITE_TIMEOUT_MS }, () => 
     server = await startServer(port);
     host = await connectClient(server.url, 'host');
     guest = await connectClient(server.url, 'guest');
+    for (const client of [host, guest]) client.send('player:loaded');
   });
 
   // 不論前面成功或失敗都要執行：關閉所有用戶端並結束子行程

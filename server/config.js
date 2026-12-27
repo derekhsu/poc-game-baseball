@@ -1,0 +1,46 @@
+// server/config.js
+// 所有可調整的數值集中在這裡，都可以用環境變數覆寫。
+// Node.js 伺服器（index.js）與 Cloudflare 版（cloudflare/src）共用，不可引用 Node.js 專屬的模組。
+
+const DEFAULTS = {
+  PORT: 8080,
+  HEARTBEAT_MS: 10000, // 心跳間隔；連續兩次沒有回應，第三次就中斷，所以 20 到 30 秒內會發現斷網
+  MAX_CONNECTIONS: 200, // 同時連線數；一場比賽兩條
+  MAX_ROOMS: 100, // 同時存在的房間，含等待對手的
+  MAX_MESSAGE_BYTES: 4096, // 單則訊息；正常的訊息不到 200 位元組
+  MESSAGES_PER_SEC: 20, // 單一連線長時間平均的訊息數；正常比賽一秒不到一則
+  MESSAGE_BURST: 60, // 短時間內可以超出的量，連點按鈕不會碰到
+  SWING_LOG_MAX_BYTES: 20 * 1024 * 1024, // 揮棒紀錄的檔案大小上限，約七萬球（Node.js）
+  // 揮棒紀錄的筆數上限（Cloudflare）。免費方案每天只能寫 100,000 列，超過的話整個伺服器當天都無法啟動，
+  // 所以總筆數就要低於一天的額度
+  SWING_LOG_MAX_ROWS: 50000,
+};
+
+function readPositiveInt(env, name) {
+  const text = env[name];
+  if (text === undefined || text === '') return DEFAULTS[name];
+  const value = Number(text);
+  if (!Number.isSafeInteger(value) || value <= 0) throw new Error(`環境變數 ${name} 必須是正整數`);
+  return value;
+}
+
+/**
+ * 由環境變數讀出設定。數值不合法時丟出例外，讓設定錯誤在啟動時就被發現。
+ * @param {Record<string, string | undefined>} env
+ */
+function readConfig(env) {
+  return {
+    port: readPositiveInt(env, 'PORT'),
+    heartbeatMs: readPositiveInt(env, 'HEARTBEAT_MS'),
+    maxConnections: readPositiveInt(env, 'MAX_CONNECTIONS'),
+    maxRooms: readPositiveInt(env, 'MAX_ROOMS'),
+    maxMessageBytes: readPositiveInt(env, 'MAX_MESSAGE_BYTES'),
+    messagesPerSec: readPositiveInt(env, 'MESSAGES_PER_SEC'),
+    messageBurst: readPositiveInt(env, 'MESSAGE_BURST'),
+    swingLogFile: env.SWING_LOG_FILE || null, // 沒設定就不記錄
+    swingLogMaxBytes: readPositiveInt(env, 'SWING_LOG_MAX_BYTES'),
+    swingLogMaxRows: readPositiveInt(env, 'SWING_LOG_MAX_ROWS'),
+  };
+}
+
+module.exports = { DEFAULTS, readConfig };

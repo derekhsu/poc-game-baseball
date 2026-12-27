@@ -1,0 +1,7 @@
+# Cloudflare 靜態檔的標頭。沒列出的檔案（index.html、動畫檔）用預設值：每次都確認有沒有換檔，沒換就不重新下載
+/*
+  X-Content-Type-Options: nosniff
+
+# 檔名含內容雜湊，內容不會變
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

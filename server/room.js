@@ -14,7 +14,8 @@ function createRoom(pitcherWs) {
     id,
     pitcher: pitcherWs,
     batter: null,
-    state: 'waiting', // waiting | pitcher_turn | ball_in_flight | game_over
+    state: 'waiting', // waiting | loading（等雙方載入模型）| pitcher_turn | ball_in_flight | game_over
+    matchId: null, // 揮棒紀錄用的隨機編號，雙方到齊時指定
     count: initialCount(),
     currentPitch: null,
     half: 'top', // top = 投手先守，bottom = 換攻守
@@ -48,8 +49,16 @@ function joinRoom(roomId, batterWs) {
   batterWs._roomId = roomId;
   batterWs._role = 'batter';
   batterWs._seat = 'guest';
-  room.state = 'pitcher_turn';
+  room.state = 'loading'; // 雙方都載入完才由 messageHandler.js 改成 pitcher_turn
   return { room };
+}
+
+function countRooms() {
+  return rooms.size;
+}
+
+function clearRooms() {
+  rooms.clear();
 }
 
 function getRoom(roomId) {
@@ -87,4 +96,4 @@ function sendTo(ws, type, payload = {}) {
   if (ws?.readyState === 1) ws.send(JSON.stringify({ type, ...payload }));
 }
 
-module.exports = { createRoom, getJoinError, joinRoom, getRoom, getRoomByWs, removePlayer, broadcast, sendTo };
+module.exports = { createRoom, countRooms, clearRooms, getJoinError, joinRoom, getRoom, getRoomByWs, removePlayer, broadcast, sendTo };
