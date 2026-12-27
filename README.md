@@ -46,3 +46,7 @@ cd client && npm test
 - [AGENTS.md](AGENTS.md)：架構、訊息格式與注意事項
 - [docs/plans/](docs/plans/)：球路與擊球的設計
 - [docs/pm/](docs/pm/)：產品需求與使用者故事
+
+## 授權
+
+程式碼與文件採用 [MIT 授權](LICENSE)。Mixamo 的角色與動畫不在此授權範圍內，依 Adobe 的條款使用。
