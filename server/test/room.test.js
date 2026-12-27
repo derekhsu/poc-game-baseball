@@ -168,6 +168,20 @@ describe('joinRoom', () => {
     assert.equal(batter._seat, 'guest');
   });
 
+  it("加入自己等待中的房間時回傳 { error: 'room_full' }，房間與連線都不變", () => {
+    const host = createFakeWs();
+    const room = createRoom(host);
+
+    assert.deepEqual(joinRoom(room.id, host), { error: 'room_full' });
+
+    assert.equal(room.pitcher, host);
+    assert.equal(room.batter, null);
+    assert.equal(room.state, 'waiting');
+    assert.equal(host._roomId, room.id);
+    assert.equal(host._role, 'pitcher');
+    assert.equal(host._seat, 'host');
+  });
+
   it('不會送出任何訊息', () => {
     const { pitcher, batter } = createFullRoom();
 
@@ -226,14 +240,28 @@ describe('removePlayer', () => {
     assert.equal(removePlayer(createFakeWs()), null);
   });
 
-  it('移除後房間仍留在 Map 裡，連線的 _roomId 也沒有被清掉', () => {
-    const { room, pitcher } = createFullRoom();
+  it('移除後房間從 Map 刪除，雙方都不再屬於這個房間', () => {
+    const { room, pitcher, batter } = createFullRoom();
 
     removePlayer(pitcher);
 
-    assert.equal(getRoom(room.id), room);
-    assert.equal(pitcher._roomId, room.id);
-    assert.equal(getRoomByWs(pitcher), room);
+    assert.equal(getRoom(room.id), undefined);
+    for (const ws of [pitcher, batter]) {
+      assert.equal(getRoomByWs(ws), undefined);
+      assert.equal(ws._roomId, null);
+      assert.equal(ws._role, null);
+      assert.equal(ws._seat, null);
+    }
+  });
+
+  it('等待中的房主離開後，房間從 Map 刪除', () => {
+    const host = createFakeWs();
+    const room = createRoom(host);
+
+    removePlayer(host);
+
+    assert.equal(getRoom(room.id), undefined);
+    assert.deepEqual(joinRoom(room.id, createFakeWs()), { error: 'room_not_found' });
   });
 });
 

@@ -1,30 +1,84 @@
 // client/src/socket.js
 import { useGameStore } from './store/useGameStore';
+import { createConnection } from './connection';
+import { createResultHold, getHoldTimes } from './resultHold';
+import { getBatterSwing } from './components/resultText';
+import { getContactDelay } from './scene/pitchTiming';
 
 const WS_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:8080';
 
-let ws = null;
+// 判定後的停留：球飛行與大字顯示期間，換局、結束與下一球先排隊
+const resultHold = createResultHold({
+  handle: handleServerMessage,
+  onReveal: () => useGameStore.getState().revealResult(),
+  onEnd: () => useGameStore.getState().clearResult(),
+});
+// 分享連結（?room=）中等待自動加入的房間代碼。只在載入頁面時讀一次，送出後清空，
+// 所以大廳重新掛載（斷線、StrictMode）不會再加入一次
+let pendingJoinId = readRoomParam();
 
-export function connect() {
-  if (ws && ws.readyState === WebSocket.OPEN) return ws;
-
-  ws = new WebSocket(WS_URL);
-
-  ws.onopen = () => console.log('[WS] Connected');
-  ws.onclose = () => console.log('[WS] Disconnected');
-  ws.onerror = (e) => console.error('[WS] Error', e);
-  ws.onmessage = (event) => {
-    const msg = JSON.parse(event.data);
-    handleServerMessage(msg);
-  };
-
-  return ws;
+function readRoomParam() {
+  const roomParam = new URLSearchParams(window.location.search).get('room');
+  return roomParam?.trim().toUpperCase() || null;
 }
 
+const connection = createConnection({
+  createSocket: () => new WebSocket(WS_URL),
+  onStatus: (status) => useGameStore.getState().setConnectionStatus(status),
+  onOpen: joinFromShareLink,
+  onLost: handleConnectionLost,
+  onMessage: (msg) => resultHold.receive(msg),
+});
+export const { connect, retryNow } = connection;
+
+// 自己的連線中斷：伺服器會刪除房間，這一場無法繼續，回到大廳並顯示提示。
+// 大廳只需要更新連線狀態；結束畫面保留結果
+function handleConnectionLost() {
+  const { gamePhase } = useGameStore.getState();
+  if (gamePhase !== 'waiting' && gamePhase !== 'playing') return;
+  returnToLobby();
+  useGameStore.getState().setConnectionLost(true);
+}
+
+// 房間已經不在：清掉這一場的所有狀態，回到大廳
+function returnToLobby() {
+  const store = useGameStore.getState();
+  cancelResultHold();
+  store.resetMatch();
+  store.setRoom(null, null);
+  store.setSeat(null);
+  store.setGamePhase('lobby');
+}
+
+// 斷線或換了一場：停留與排隊的訊息都屬於上一場，全部丟掉
+function cancelResultHold() {
+  resultHold.cancel();
+  useGameStore.getState().clearResult();
+}
+
+function joinFromShareLink() {
+  if (!pendingJoinId) return;
+  send('room:join', { roomId: pendingJoinId });
+  pendingJoinId = null;
+  // 代碼用過就從網址移除，之後重新整理（例如「再來一局」）才不會又去加入已結束的房間
+  const url = new URL(window.location.href);
+  url.searchParams.delete('room');
+  window.history.replaceState(window.history.state, '', url);
+}
+
+// 離開頁面時主動關閉連線：頁面可能被放進上一頁快取（bfcache），連線不會自己關，對手會一直等
+window.addEventListener('pagehide', () => connection.close());
+
+// 從上一頁快取還原：原本的房間已經不在，回到大廳並重新連線。
+// 大廳可能本來就掛載著（等待對手時），所以在這裡直接連線，不依賴 Lobby 的 effect
+window.addEventListener('pageshow', (event) => {
+  if (!event.persisted) return;
+  returnToLobby();
+  connect();
+});
+
 export function send(type, payload = {}) {
-  if (ws?.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type, ...payload }));
-  }
+  connection.send({ type, ...payload });
 }
 
 function handleServerMessage(msg) {
@@ -43,22 +97,36 @@ function handleServerMessage(msg) {
       store.setRoom(store.roomId, msg.role);
       store.setSeat(msg.seat);
       // 新的一場比賽從這裡開始：對手斷線回到大廳後可以不重新整理就再開一場，
-      // 清掉上一場留下的比分與勝負，避免顯示到新的比賽上（伺服器的新房間一律從 0 比 0 開始）
-      store.setScore({ host: 0, guest: 0 });
-      store.setWinner(null);
+      // 清掉上一場留下的球路、計數、局別、比分與勝負，避免影響新的比賽（伺服器的新房間一律從頭開始）
+      cancelResultHold();
+      store.resetMatch();
       store.setGamePhase('playing');
       break;
     case 'pitch:incoming':
-      store.setIncomingPitch(msg);
+      // startedAt 是這一球的唯一時鐘起點，要在 ball_in_flight 之前寫入。
+      // 打者以物件辨識每一球，這裡設定後到判定前不可再換成新物件，否則同一球會回應兩次
+      store.setBatterSwing(null);
+      store.setIncomingPitch({ ...msg, startedAt: performance.now() });
       store.setGameState('ball_in_flight');
       break;
     case 'pitch:confirmed':
+      store.setBatterSwing(null);
+      // 球路已由 usePitching 寫入，這裡補上時鐘起點
+      if (store.incomingPitch) store.setIncomingPitch({ ...store.incomingPitch, startedAt: performance.now() });
       store.setGameState('ball_in_flight');
       break;
-    case 'hit:result':
-      store.setLastResult({ outcome: msg.outcome, label: msg.label });
-      setTimeout(() => store.setLastResult(null), 2000);
+    case 'hit:result': {
+      const result = { outcome: msg.outcome, label: msg.label, swung: msg.swung, play: msg.play };
+      // startedAt 是打出去的球的唯一時鐘起點，球的位置與切換鏡頭都由它推算
+      const now = performance.now();
+      if (msg.play) store.startPlay({ ...result, startedAt: now, contactSec: getContactDelay(store.swingStartedAt, now) });
+      else store.showResult(result);
+      // 打者放開時已經揮了（見 useBatting），不可再播一次；投手的畫面這時才揮
+      if (!store.batterSwing) store.setBatterSwing(getBatterSwing(msg));
+      const { holdMs, revealMs } = getHoldTimes(msg);
+      resultHold.begin(holdMs, revealMs);
       break;
+    }
     case 'count:update':
       store.setCount({ strikes: msg.strikes, balls: msg.balls, outs: msg.outs });
       store.setScore(msg.score);
@@ -72,6 +140,9 @@ function handleServerMessage(msg) {
       // 只反轉角色；席位（seat）整場不變，這裡不得修改
       store.setRoom(store.roomId, store.role === 'pitcher' ? 'batter' : 'pitcher');
       store.setGameState('pitcher_turn');
+      // 大字在停留結束時已清掉，這裡再清一次作為保險；揮棒動畫屬於原打者，新打者不接著播
+      store.clearResult();
+      store.setBatterSwing(null);
       break;
     case 'game:over':
       // 勝負以伺服器的 winner 為準，用戶端不自行比較分數
@@ -80,6 +151,7 @@ function handleServerMessage(msg) {
       store.setGamePhase('game_over');
       break;
     case 'opponent:disconnected':
+      cancelResultHold(); // 要在 alert 之前：提示關閉後，到期的計時器會先執行
       alert('對手已斷線');
       store.setGamePhase('lobby');
       break;

@@ -1,6 +1,10 @@
 // server/gameEngine.js
+const { getContactHeight, getLaunch, resolveBattedBall } = require('./battedBall');
 
-const PITCH_TYPES = ['fastball', 'curveball', 'slider'];
+const PITCH_TYPES = [
+  'fastball', 'sinker', 'cutter', 'slider', 'forkball', 'changeup', 'curveball', 'knuckleball',
+];
+const TARGET_LIMIT = 1.6; // 落點離好球帶中心的上限，與 client/src/scene/pitcherView.js 相同
 
 /**
  * 建立比賽開始時的計數。每次呼叫都回傳新的物件。
@@ -12,9 +16,51 @@ function initialCount() {
   return { strikes: 0, balls: 0, outs: 0, score: { host: 0, guest: 0 } };
 }
 
-// pitch: { type, targetX, targetY }  (targetX/Y: -1~1，好球帶正規化座標)
-// swing: null | { timing, directionX }
-// 回傳 { outcome: 'strike'|'ball'|'hit'|'foul', label }
+// 各結果得到的分數；沒有壘包，安打與保送直接得分
+const RUNS = { hit: 1, home_run: 2, walk: 1 };
+
+// 揮棒判定的門檻。client/src/scene/hitZone.js 有左右與高低的副本用來畫打擊框，要一起改（測試會比對）
+const FOUL_TIMING = 0.5; // 125 毫秒；超過 75 毫秒會打到界外線外，見 battedBall.js 的 fairTiming
+
+const BATTED_LABELS = {
+  hit: 'HIT!',
+  home_run: 'HOME RUN!',
+  fly_out: 'FLY OUT',
+  ground_out: 'GROUND OUT',
+  foul: 'FOUL',
+};
+
+// 蓄力越滿，打得到球心的範圍（畫面上的打擊框）越小；擦棒界外是框外再加約一個球的半徑
+function getSwingZone(power) {
+  const scale = 1 - 0.4 * power ** 2;
+  const hitX = 0.5 * scale;
+  const hitY = 0.35 * scale;
+  return { hitX, hitY, foulX: hitX + 0.25, foulY: hitY + 0.21 };
+}
+
+function isValidSwing({ timing, directionX, directionY, power }) {
+  return [timing, directionX, directionY, power].every(Number.isFinite) && power >= 0 && power <= 1;
+}
+
+/**
+ * 投球內容是否合法。球種以清單比對，不用物件查表，否則 toString 之類的名稱也會通過。
+ * @param {{ pitchType: string, targetX: number, targetY: number, speed: number }} pitch pitch:throw 的內容
+ * @returns {boolean}
+ */
+function isValidPitch({ pitchType, targetX, targetY, speed }) {
+  return PITCH_TYPES.includes(pitchType)
+    && [targetX, targetY].every((value) => Number.isFinite(value) && Math.abs(value) <= TARGET_LIMIT)
+    && Number.isFinite(speed) && speed >= 0 && speed <= 1;
+}
+
+/**
+ * 判定一球的結果。
+ * @param {{ type: string, targetX: number, targetY: number }} pitch targetX/Y 是好球帶正規化座標，-1~1 內為好球
+ * @param {{ timing: number, directionX: number, directionY: number, power: number } | null} swing 沒揮棒為 null；欄位不合法時判揮空
+ * @returns {{ outcome: string, label: string, play?: object }}
+ *   outcome 為 'strike'|'ball'|'foul'|'hit'|'home_run'|'fly_out'|'ground_out'；
+ *   play 是球飛出去的路徑（見 battedBall.js），球沒有飛出去時沒有這個欄位
+ */
 function resolveAtBat(pitch, swing) {
   const inStrikeZone = Math.abs(pitch.targetX) <= 1 && Math.abs(pitch.targetY) <= 1;
 
@@ -24,25 +70,31 @@ function resolveAtBat(pitch, swing) {
       : { outcome: 'ball', label: 'BALL' };
   }
 
-  // timing: 0(太早) ~ 1(完美) ~ 2(太晚)
-  const timingError = Math.abs(swing.timing - 1.0);
-  // directionX: 打擊框相對球落點的偏移
-  const directionError = Math.abs(swing.directionX - pitch.targetX);
+  const miss = { outcome: 'strike', label: 'STRIKE!' };
+  if (!isValidSwing(swing)) return miss;
 
-  const isHit = timingError < 0.3 && directionError < 0.4;
-  const isFoul = !isHit && timingError < 0.5;
+  // timing: 0(太早) ~ 1(完美) ~ 2(太晚)；directionX/Y 是打擊框中心，與落點同一個座標
+  const timingError = swing.timing - 1;
+  const errorX = swing.directionX - pitch.targetX;
+  const errorY = swing.directionY - pitch.targetY;
+  const { hitX, hitY, foulX, foulY } = getSwingZone(swing.power);
 
-  if (isHit) return { outcome: 'hit', label: 'HIT!' };
-  if (isFoul) return { outcome: 'foul', label: 'FOUL' };
-  return { outcome: 'strike', label: 'STRIKE!' };
+  if (!(Math.abs(timingError) < FOUL_TIMING && Math.abs(errorX) < foulX && Math.abs(errorY) < foulY)) return miss;
+  // 球心在框外：只擦到棒，球不會飛出去
+  if (!(Math.abs(errorX) < hitX && Math.abs(errorY) < hitY)) return { outcome: 'foul', label: BATTED_LABELS.foul };
+
+  // 高低要反過來：框瞄得比球低，擊中球的下緣，球往上飛
+  const launch = getLaunch({ timingError, missX: errorX / hitX, missY: -errorY / hitY, power: swing.power });
+  const { outcome, play } = resolveBattedBall(launch, getContactHeight(pitch.targetY));
+  return { outcome, label: BATTED_LABELS[outcome], play };
 }
 
 /**
  * 依這一球的結果更新計數，回傳新的計數與事件。不修改傳入的 count。
  * @param {{ strikes: number, balls: number, outs: number, score: { host: number, guest: number } }} count 目前的計數
- * @param {string} outcome 'strike' | 'ball' | 'hit' | 'foul'；其他值不改變計數
- * @param {'host' | 'guest'} battingSeat 目前打擊方的席位，安打時加在這個席位的分數上
- * @returns {{ count: object, event: 'walk' | 'out' | 'inning_over' | 'hit' | null }} 新的計數與事件
+ * @param {string} outcome resolveAtBat 的 outcome；其他值不改變計數
+ * @param {'host' | 'guest'} battingSeat 目前打擊方的席位，安打、全壘打與保送的得分加在這個席位
+ * @returns {{ count: object, event: 'walk' | 'out' | 'inning_over' | 'hit' | 'home_run' | null }} 新的計數與事件
  * @throws {RangeError} battingSeat 不是 'host' 或 'guest'（不論 outcome 為何）
  */
 function applyResult(count, outcome, battingSeat) {
@@ -56,27 +108,32 @@ function applyResult(count, outcome, battingSeat) {
     score: { ...count.score },
   };
 
-  if (outcome === 'ball') {
-    next.balls += 1;
-    if (next.balls >= 4) {
-      next.balls = 0;
-      next.strikes = 0;
-      return { count: next, event: 'walk' };
-    }
-  } else if (outcome === 'strike') {
-    next.strikes += 1;
-    if (next.strikes >= 3) {
-      next.strikes = 0;
-      next.balls = 0;
-      next.outs += 1;
-      if (next.outs >= 3) return { count: next, event: 'inning_over' };
-      return { count: next, event: 'out' };
-    }
-  } else if (outcome === 'hit') {
-    next.score[battingSeat] += 1;
+  // 這個打席結束：好壞球歸零
+  const endAtBat = (event) => {
     next.balls = 0;
     next.strikes = 0;
-    return { count: next, event: 'hit' };
+    return { count: next, event };
+  };
+  const scoreRuns = (event) => {
+    next.score[battingSeat] += RUNS[event];
+    return endAtBat(event);
+  };
+  // 三振、接殺與滾地出局共用
+  const recordOut = () => {
+    next.outs += 1;
+    return endAtBat(next.outs >= 3 ? 'inning_over' : 'out');
+  };
+
+  if (outcome === 'ball') {
+    next.balls += 1;
+    if (next.balls >= 4) return scoreRuns('walk'); // 沒有代價的話投手可以一直投壞球
+  } else if (outcome === 'strike') {
+    next.strikes += 1;
+    if (next.strikes >= 3) return recordOut();
+  } else if (outcome === 'fly_out' || outcome === 'ground_out') {
+    return recordOut();
+  } else if (outcome === 'hit' || outcome === 'home_run') {
+    return scoreRuns(outcome);
   } else if (outcome === 'foul') {
     if (next.strikes < 2) next.strikes += 1;
     // foul with 2 strikes: no change
@@ -96,4 +153,4 @@ function determineWinner(score) {
   return 'draw';
 }
 
-module.exports = { initialCount, resolveAtBat, applyResult, determineWinner, PITCH_TYPES };
+module.exports = { initialCount, isValidPitch, resolveAtBat, applyResult, determineWinner, PITCH_TYPES };

@@ -1,14 +1,15 @@
 // client/src/scene/BatterCamera.jsx
+import { useLayoutEffect, useRef } from 'react';
 import { PerspectiveCamera } from '@react-three/drei';
+import { BATTER_VIEW } from './batterView';
 
+// 鏡頭參數放在 batterView.js，與打者瞄準的換算共用
 export default function BatterCamera() {
-  // 打者視角：站在打擊區後方，面向投手丘
-  return (
-    <PerspectiveCamera
-      makeDefault
-      position={[0.5, 1.7, 1.8]}
-      rotation={[0, Math.PI, 0]}
-      fov={65}
-    />
-  );
+  const ref = useRef();
+
+  useLayoutEffect(() => {
+    ref.current?.lookAt(...BATTER_VIEW.lookAt);
+  }, []);
+
+  return <PerspectiveCamera ref={ref} makeDefault position={BATTER_VIEW.position} fov={BATTER_VIEW.fov} />;
 }

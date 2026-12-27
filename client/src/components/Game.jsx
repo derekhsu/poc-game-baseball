@@ -2,33 +2,83 @@
 import { Canvas } from '@react-three/fiber';
 import { Suspense, useState } from 'react';
 import { useGameStore } from '../store/useGameStore';
+import { getOpponentSeat } from '../store/scoreSelectors';
 import BaseballField from '../scene/BaseballField';
 import Ball from '../scene/Ball';
+import BallTrail from '../scene/BallTrail';
+import HitBall from '../scene/HitBall';
+import Character from '../scene/Character';
 import PitcherCamera from '../scene/PitcherCamera';
 import BatterCamera from '../scene/BatterCamera';
+import FieldCamera from '../scene/FieldCamera';
+import Outfield from '../scene/Outfield';
 import PitchingUI from '../pitcher/PitchingUI';
 import BattingUI from '../batter/BattingUI';
 import ScoreBoard from './ScoreBoard';
 import ResultBanner from './ResultBanner';
 
 export default function Game() {
-  const { role, incomingPitch, gameState } = useGameStore();
-  const [ballVisible, setBallVisible] = useState(false);
+  const { role, seat, incomingPitch, gameState, batterSwing, activePlay, lastResult } = useGameStore();
+  const [fieldPlay, setFieldPlay] = useState(null); // 已經切到球場鏡頭的那一次擊球
 
-  // 當新球投出時顯示球，判定後隱藏
-  const showBall = gameState === 'ball_in_flight' && incomingPitch;
+  // 投來的球：打出去之後計數還在排隊，gameState 仍是 ball_in_flight，要另外排除，否則會同時看到兩顆球
+  const showBall = gameState === 'ball_in_flight' && incomingPitch && !activePlay;
+  // 鏡頭、球的大小、影子與守備圈都看這一個值，才會在同一格切換。以物件比對，擊球結束就自動切回
+  const isFieldView = activePlay !== null && fieldPlay === activePlay;
+  // 結果確定（大字出現）時亮起接到球的守備圈或整片內野
+  const caughtBy = isFieldView && lastResult ? activePlay.play.by : null;
+
+  // 由自己的角色與席位推得場上兩個角色各是哪個席位，隊伍顏色跟著席位走
+  const opponentSeat = getOpponentSeat(seat);
+  const pitcherSeat = role === 'pitcher' ? seat : opponentSeat;
+  const batterSeat = role === 'batter' ? seat : opponentSeat;
+
+  // 投手動畫狀態：切到球場鏡頭時就回到待機，切回來時已經站好
+  const pitcherAnim = gameState === 'ball_in_flight' && !isFieldView ? 'pitch' : 'idle';
+  // 打者動畫狀態：只看這一球有沒有揮棒，不看 gameState（判定後立刻變回 pitcher_turn）。
+  // 打者的畫面在放開時就開始揮，投手的畫面在收到結果時
+  const batterAnim = batterSwing ?? 'idle';
 
   return (
     <div id="game-canvas" style={{ width: '100vw', height: '100vh', position: 'relative', background: '#1a1a2e' }}>
       <Canvas shadows>
         <Suspense fallback={null}>
-          {role === 'pitcher' ? <PitcherCamera /> : <BatterCamera />}
+          {isFieldView ? <FieldCamera /> : role === 'pitcher' ? <PitcherCamera /> : <BatterCamera />}
           <BaseballField />
+          <Outfield seat={pitcherSeat} isFieldView={isFieldView} caughtBy={caughtBy} />
+
+          {/* 投手角色：站在投手丘上，面朝本壘板 */}
+          <Character
+            role="pitcher"
+            seat={pitcherSeat}
+            animationState={pitcherAnim}
+            pitchStartedAt={incomingPitch?.startedAt}
+            position={[0, 0.2, -18.4]}
+            rotation={0}
+          />
+
+          {/* 打者角色：動畫是右打（左腳朝投手、胸口朝 +x），所以站在本壘的 -x 側，揮棒才會掃過本壘 */}
+          <Character
+            role="batter"
+            seat={batterSeat}
+            animationState={batterAnim}
+            position={[-1.18, 0, 0.5]}
+            rotation={Math.PI}
+          />
+
+          {/* 球體 + 軌跡殘影 */}
           {showBall && (
-            <Ball
-              key={JSON.stringify(incomingPitch)}
+            <>
+              <Ball key={JSON.stringify(incomingPitch)} pitch={incomingPitch} />
+              <BallTrail pitch={incomingPitch} />
+            </>
+          )}
+          {activePlay && (
+            <HitBall
+              activePlay={activePlay}
               pitch={incomingPitch}
-              onArrival={() => setBallVisible(false)}
+              isFieldView={isFieldView}
+              onFieldView={() => setFieldPlay(activePlay)}
             />
           )}
         </Suspense>

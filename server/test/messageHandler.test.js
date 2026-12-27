@@ -9,12 +9,32 @@ const assert = require('node:assert/strict');
 
 const { handleMessage, handleInningOver, handleDisconnect } = require('../messageHandler');
 const { getRoom } = require('../room');
+const { PITCH_TYPES, resolveAtBat } = require('../gameEngine');
 const { createFakeWs, lastMessage, messagesOfType } = require('./helpers/fakeWs');
 
-const STRIKE_RESULT = { type: 'hit:result', outcome: 'strike', label: 'STRIKE!' };
-const BALL_RESULT = { type: 'hit:result', outcome: 'ball', label: 'BALL' };
-const HIT_RESULT = { type: 'hit:result', outcome: 'hit', label: 'HIT!' };
-const FOUL_RESULT = { type: 'hit:result', outcome: 'foul', label: 'FOUL' };
+// swung 表示這一球有沒有揮棒：STRIKE_RESULT 是沒揮棒的好球，MISS_RESULT 是揮空
+const STRIKE_RESULT = { type: 'hit:result', outcome: 'strike', label: 'STRIKE!', swung: false };
+const MISS_RESULT = { type: 'hit:result', outcome: 'strike', label: 'STRIKE!', swung: true };
+const WALK_RESULT = { type: 'hit:result', outcome: 'ball', label: 'WALK', swung: false };
+const BALL_RESULT = { type: 'hit:result', outcome: 'ball', label: 'BALL', swung: false };
+// 擦棒界外：球沒有飛出去，所以沒有 play
+const FOUL_RESULT = { type: 'hit:result', outcome: 'foul', label: 'FOUL', swung: true };
+
+// 時機、左右與高低都完美的揮棒
+const PERFECT_SWING = { timing: 1.0, directionX: 0, directionY: 0, power: 0 };
+// 球飛出去的揮棒：對好球帶中央的球，結果固定（擊球模型沒有亂數）
+const FLY_OUT_SWING = { ...PERFECT_SWING, timing: 0.9, directionY: -0.05 };
+const GROUND_OUT_SWING = { ...PERFECT_SWING, directionY: 0.3 };
+const HOME_RUN_SWING = { ...PERFECT_SWING, power: 1 };
+const FLYING_FOUL_SWING = { ...PERFECT_SWING, timing: 1.4 };
+
+// 球飛出去時預期的 hit:result，play 的內容取自 resolveAtBat（數值由 battedBall.test.js 檢查）
+function inPlayResult(outcome, label, swing = PERFECT_SWING, { targetX = 0, targetY = 0 } = {}) {
+  const { play } = resolveAtBat({ type: 'fastball', targetX, targetY }, swing);
+  return { type: 'hit:result', outcome, label, swung: true, play };
+}
+
+const HIT_RESULT = inPlayResult('hit', 'HIT!');
 
 // 建立 count:update 訊息；未指定的欄位為 0
 function countUpdate({ strikes = 0, balls = 0, outs = 0, host = 0, guest = 0 } = {}) {
@@ -52,13 +72,21 @@ function throwPitch(room, { pitchType = 'fastball', targetX = 0, targetY = 0, sp
 // 由目前的打者打一支安打：好球帶中央的球，時機完美、方向正對落點
 function playHit(room) {
   throwPitch(room);
-  handleMessage(room.batter, { type: 'swing:attempt', timing: 1.0, directionX: 0 });
+  handleMessage(room.batter, { type: 'swing:attempt', timing: 1.0, directionX: 0, directionY: 0, power: 0 });
 }
 
 // 由目前的打者連續放過好球帶中央的球，共 strikes 個好球
 function playCalledStrikes(room, strikes) {
   for (let i = 0; i < strikes; i += 1) {
     throwPitch(room);
+    handleMessage(room.batter, { type: 'pitch:no_swing' });
+  }
+}
+
+// 由目前的打者連續放過好球帶外的球，共 balls 個壞球；4 個就是一次保送
+function playBalls(room, balls) {
+  for (let i = 0; i < balls; i += 1) {
+    throwPitch(room, { targetY: 1.5 });
     handleMessage(room.batter, { type: 'pitch:no_swing' });
   }
 }
@@ -144,15 +172,15 @@ describe('room:join', () => {
     assert.equal(guest._seat, 'guest');
   });
 
-  it('建立方已斷線的房間仍可加入：不丟出例外，加入方收到帶 seat 的 game:ready', () => {
+  it('建立方在等待中斷線後，房間不能再加入：送出者收到 room_not_found', () => {
     const { host, room } = createWaitingRoom();
     handleDisconnect(host);
     clearSent(host);
     const guest = createFakeWs();
 
-    assert.doesNotThrow(() => handleMessage(guest, { type: 'room:join', roomId: room.id }));
+    handleMessage(guest, { type: 'room:join', roomId: room.id });
 
-    assert.deepEqual(guest.sent, [{ type: 'game:ready', role: 'batter', seat: 'guest' }]);
+    assert.deepEqual(guest.sent, [{ type: 'room:error', error: 'room_not_found' }]);
     assert.deepEqual(host.sent, []);
   });
 
@@ -243,6 +271,43 @@ describe('pitch:throw', () => {
     assert.deepEqual(snapshot(room), before);
   });
 
+  it('八種球種都轉送給打者', () => {
+    assert.equal(PITCH_TYPES.length, 8);
+    for (const pitchType of PITCH_TYPES) {
+      const { host, guest, room } = startGame();
+
+      throwPitch(room, { pitchType, targetX: -1.6, targetY: 1.6, speed: 1 });
+
+      assert.deepEqual(guest.sent, [{ type: 'pitch:incoming', pitchType, targetX: -1.6, targetY: 1.6, speed: 1 }]);
+      assert.deepEqual(host.sent, [{ type: 'pitch:confirmed' }]);
+    }
+  });
+
+  it('球種、落點或力道不合法時被忽略，投手可以再投一次', () => {
+    const { host, guest, room } = startGame();
+    const before = snapshot(room);
+    const valid = { type: 'pitch:throw', pitchType: 'fastball', targetX: 0, targetY: 0, speed: 1 };
+    const invalid = [
+      { type: 'pitch:throw' },
+      ...['toString', 'constructor', '__proto__', 'unknown', 3, null, ['fastball']].map((pitchType) => ({ ...valid, pitchType })),
+      { ...valid, targetX: 1.61 },
+      { ...valid, targetY: -1.61 },
+      { ...valid, targetX: '0' },
+      { ...valid, targetY: null },
+      { ...valid, speed: 1.01 },
+      { ...valid, speed: undefined },
+    ];
+
+    for (const msg of invalid) handleMessage(host, msg);
+
+    assert.deepEqual(host.sent, []);
+    assert.deepEqual(guest.sent, []);
+    assert.deepEqual(snapshot(room), before);
+
+    handleMessage(host, valid);
+    assert.deepEqual(host.sent, [{ type: 'pitch:confirmed' }]);
+  });
+
   it('連線不屬於任何房間時沒有任何訊息送出、不丟出例外', () => {
     const stranger = createFakeWs();
 
@@ -252,16 +317,15 @@ describe('pitch:throw', () => {
     assert.deepEqual(stranger.sent, []);
   });
 
-  // 現況：伺服器不驗證送出者的角色（spec 第 8 節列為不在範圍內），這裡只是把它固定下來
-  it('由打者送出時同樣被接受：仍是打者收到 pitch:incoming、投手收到 pitch:confirmed', () => {
+  it('由打者送出時被忽略', () => {
     const { host, guest, room } = startGame();
+    const before = snapshot(room);
 
     handleMessage(guest, { type: 'pitch:throw', pitchType: 'fastball', targetX: 0, targetY: 0, speed: 1 });
 
-    assert.equal(messagesOfType(guest, 'pitch:incoming').length, 1);
-    assert.equal(guest.sent.length, 1);
-    assert.deepEqual(host.sent, [{ type: 'pitch:confirmed' }]);
-    assert.equal(room.state, 'ball_in_flight');
+    assert.deepEqual(host.sent, []);
+    assert.deepEqual(guest.sent, []);
+    assert.deepEqual(snapshot(room), before);
   });
 });
 
@@ -271,7 +335,7 @@ describe('swing:attempt', () => {
     throwPitch(room);
     clearSent(host, guest);
 
-    handleMessage(guest, { type: 'swing:attempt', timing: 1.0, directionX: 0 });
+    handleMessage(guest, { type: 'swing:attempt', timing: 1.0, directionX: 0, directionY: 0, power: 0 });
 
     const expected = [HIT_RESULT, countUpdate({ guest: 1 })];
     assert.deepEqual(host.sent, expected);
@@ -285,7 +349,7 @@ describe('swing:attempt', () => {
     throwPitch(room, { targetX: 0.5 });
     clearSent(host, guest);
 
-    handleMessage(guest, { type: 'swing:attempt', timing: 1.0, directionX: 0 });
+    handleMessage(guest, { type: 'swing:attempt', timing: 1.0, directionX: 0, directionY: 0, power: 0 });
 
     const expected = [FOUL_RESULT, countUpdate({ strikes: 1 })];
     assert.deepEqual(host.sent, expected);
@@ -298,9 +362,9 @@ describe('swing:attempt', () => {
     throwPitch(room);
     clearSent(host, guest);
 
-    handleMessage(guest, { type: 'swing:attempt', timing: 1.6, directionX: 0 });
+    handleMessage(guest, { type: 'swing:attempt', timing: 1.6, directionX: 0, directionY: 0, power: 0 });
 
-    const expected = [STRIKE_RESULT, countUpdate({ strikes: 1 })];
+    const expected = [MISS_RESULT, countUpdate({ strikes: 1 })];
     assert.deepEqual(host.sent, expected);
     assert.deepEqual(guest.sent, expected);
   });
@@ -310,17 +374,76 @@ describe('swing:attempt', () => {
     throwPitch(room, { targetX: 1.5 });
     clearSent(host, guest);
 
-    handleMessage(guest, { type: 'swing:attempt', timing: 1.6, directionX: 1.5 });
+    handleMessage(guest, { type: 'swing:attempt', timing: 1.6, directionX: 1.5, directionY: 0, power: 0 });
 
-    assert.deepEqual(guest.sent, [STRIKE_RESULT, countUpdate({ strikes: 1 })]);
-    assert.deepEqual(host.sent, [STRIKE_RESULT, countUpdate({ strikes: 1 })]);
+    assert.deepEqual(guest.sent, [MISS_RESULT, countUpdate({ strikes: 1 })]);
+    assert.deepEqual(host.sent, [MISS_RESULT, countUpdate({ strikes: 1 })]);
+  });
+
+  it('高低以這一球的 targetY 為基準，並採用訊息裡的 directionY', () => {
+    const { guest, room } = startGame();
+    throwPitch(room, { targetY: -1 });
+    clearSent(guest);
+
+    handleMessage(guest, { type: 'swing:attempt', timing: 1.0, directionX: 0, directionY: -1, power: 0 });
+
+    const result = inPlayResult('hit', 'HIT!', { ...PERFECT_SWING, directionY: -1 }, { targetY: -1 });
+    assert.deepEqual(guest.sent, [result, countUpdate({ guest: 1 })]);
+  });
+
+  it('採用訊息裡的 power：同一個偏差在輕點時安打、蓄滿時界外', () => {
+    const { guest, room } = startGame();
+    const swing = { ...PERFECT_SWING, directionX: 0.4 };
+    for (const [power, result] of [[0, inPlayResult('hit', 'HIT!', swing)], [1, FOUL_RESULT]]) {
+      throwPitch(room);
+      clearSent(guest);
+      handleMessage(guest, { type: 'swing:attempt', ...swing, power });
+      assert.deepEqual(guest.sent[0], result);
+    }
+  });
+
+  it('球飛出去時雙方都收到 play：全壘打 2 分、兩種出局、飛出去的界外', () => {
+    for (const [swing, outcome, label, count] of [
+      [HOME_RUN_SWING, 'home_run', 'HOME RUN!', { guest: 2 }],
+      [FLY_OUT_SWING, 'fly_out', 'FLY OUT', { outs: 1 }],
+      [GROUND_OUT_SWING, 'ground_out', 'GROUND OUT', { outs: 1 }],
+      [FLYING_FOUL_SWING, 'foul', 'FOUL', { strikes: 1 }],
+    ]) {
+      const { host, guest, room } = startGame();
+      throwPitch(room);
+      clearSent(host, guest);
+
+      handleMessage(guest, { type: 'swing:attempt', ...swing });
+
+      const expected = [inPlayResult(outcome, label, swing), countUpdate(count)];
+      assert.deepEqual(host.sent, expected);
+      assert.deepEqual(guest.sent, expected);
+      assert.deepEqual(Object.keys(host.sent[0].play).sort(), [
+        'airSec', 'angle', 'by', 'direction', 'height', 'rollSec', 'rollSpeed', 'sec', 'speed',
+      ]);
+      assert.equal(room.state, 'pitcher_turn');
+      assert.equal(room.half, 'top');
+    }
+  });
+
+  it('缺欄位時判揮空並回到 pitcher_turn，不會卡住；好球帶外也不會變成壞球', () => {
+    const { host, guest, room } = startGame();
+    throwPitch(room, { targetX: 1.5 });
+    clearSent(host, guest);
+
+    handleMessage(guest, { type: 'swing:attempt', timing: 1.0, directionX: 1.5 });
+
+    const expected = [MISS_RESULT, countUpdate({ strikes: 1 })];
+    assert.deepEqual(host.sent, expected);
+    assert.deepEqual(guest.sent, expected);
+    assert.equal(room.state, 'pitcher_turn');
   });
 
   it('狀態為 pitcher_turn（還沒投球）時被忽略', () => {
     const { host, guest, room } = startGame();
     const before = snapshot(room);
 
-    handleMessage(guest, { type: 'swing:attempt', timing: 1.0, directionX: 0 });
+    handleMessage(guest, { type: 'swing:attempt', timing: 1.0, directionX: 0, directionY: 0, power: 0 });
 
     assert.deepEqual(host.sent, []);
     assert.deepEqual(guest.sent, []);
@@ -330,11 +453,11 @@ describe('swing:attempt', () => {
   it('同一球的第二次揮棒被忽略', () => {
     const { host, guest, room } = startGame();
     throwPitch(room);
-    handleMessage(guest, { type: 'swing:attempt', timing: 1.0, directionX: 0 });
+    handleMessage(guest, { type: 'swing:attempt', timing: 1.0, directionX: 0, directionY: 0, power: 0 });
     clearSent(host, guest);
     const before = snapshot(room);
 
-    handleMessage(guest, { type: 'swing:attempt', timing: 1.0, directionX: 0 });
+    handleMessage(guest, { type: 'swing:attempt', timing: 1.0, directionX: 0, directionY: 0, power: 0 });
 
     assert.deepEqual(host.sent, []);
     assert.deepEqual(guest.sent, []);
@@ -345,7 +468,7 @@ describe('swing:attempt', () => {
     const stranger = createFakeWs();
 
     assert.doesNotThrow(() => {
-      handleMessage(stranger, { type: 'swing:attempt', timing: 1.0, directionX: 0 });
+      handleMessage(stranger, { type: 'swing:attempt', timing: 1.0, directionX: 0, directionY: 0, power: 0 });
     });
     assert.deepEqual(stranger.sent, []);
   });
@@ -379,12 +502,12 @@ describe('pitch:no_swing', () => {
     assert.equal(room.state, 'pitcher_turn');
   });
 
-  it('訊息裡帶了 timing 與 directionX 也不會被當成揮棒', () => {
+  it('訊息裡帶了揮棒的欄位也不會被當成揮棒', () => {
     const { host, guest, room } = startGame();
     throwPitch(room);
     clearSent(host, guest);
 
-    handleMessage(guest, { type: 'pitch:no_swing', timing: 1.0, directionX: 0 });
+    handleMessage(guest, { type: 'pitch:no_swing', timing: 1.0, directionX: 0, directionY: 0, power: 0 });
 
     assert.deepEqual(guest.sent, [STRIKE_RESULT, countUpdate({ strikes: 1 })]);
   });
@@ -407,20 +530,43 @@ describe('pitch:no_swing', () => {
     assert.equal(room.half, 'top');
   });
 
-  it('第四個壞球：球數歸零，不加分，也沒有額外的訊息', () => {
+  it('第四個壞球：打擊方得 1 分、球數歸零，大字為 WALK，沒有額外的訊息', () => {
     const { host, guest, room } = startGame();
-    for (let i = 0; i < 3; i += 1) {
-      throwPitch(room, { targetY: 1.5 });
-      handleMessage(guest, { type: 'pitch:no_swing' });
-    }
+    playBalls(room, 3);
     throwPitch(room, { targetY: 1.5 });
     clearSent(host, guest);
 
     handleMessage(guest, { type: 'pitch:no_swing' });
 
-    const expected = [BALL_RESULT, countUpdate()];
+    const expected = [WALK_RESULT, countUpdate({ guest: 1 })];
     assert.deepEqual(host.sent, expected);
     assert.deepEqual(guest.sent, expected);
+    assert.equal(room.state, 'pitcher_turn');
+    assert.equal(room.half, 'top');
+  });
+
+  it('保送不影響出局數，兩出局時也不會換局，之後的三振照常換局', () => {
+    const { host, guest, room } = startGame();
+    playCalledStrikes(room, 6);
+
+    playBalls(room, 4);
+
+    assert.deepEqual(room.count, { strikes: 0, balls: 0, outs: 2, score: { host: 0, guest: 1 } });
+    assert.equal(room.half, 'top');
+    clearSent(host, guest);
+    playCalledStrikes(room, 3);
+    assert.deepEqual(lastMessage(host), { type: 'inning:switch', half: 'bottom', score: { host: 0, guest: 1 } });
+  });
+
+  it('換局前的壞球數不會帶到下一局', () => {
+    const { room } = startGame();
+    playCalledStrikes(room, 6);
+    playBalls(room, 3);
+    playCalledStrikes(room, 3);
+
+    playBalls(room, 1);
+
+    assert.deepEqual(room.count, { strikes: 0, balls: 1, outs: 0, score: { host: 0, guest: 0 } });
   });
 
   it('狀態為 pitcher_turn（還沒投球）時被忽略', () => {
@@ -515,7 +661,7 @@ describe('上半局第三個出局（換局）', () => {
     const { host, guest, room } = startGame();
     playUntilLastStrike(room, host, guest);
 
-    handleMessage(guest, { type: 'swing:attempt', timing: 1.6, directionX: 0 });
+    handleMessage(guest, { type: 'swing:attempt', timing: 1.6, directionX: 0, directionY: 0, power: 0 });
 
     assert.deepEqual(lastMessage(host), {
       type: 'inning:switch',
@@ -540,7 +686,49 @@ describe('上半局第三個出局（換局）', () => {
   });
 });
 
+describe('第三個出局由接殺或滾地造成', () => {
+  for (const [name, swing, outcome, label] of [
+    ['接殺', FLY_OUT_SWING, 'fly_out', 'FLY OUT'],
+    ['滾地出局', GROUND_OUT_SWING, 'ground_out', 'GROUND OUT'],
+  ]) {
+    it(`${name}：上半局換局、下半局結束比賽，順序為 hit:result、count:update、換局或結束`, () => {
+      const { host, guest, room } = startGame();
+      const result = inPlayResult(outcome, label, swing);
+      for (const last of [
+        { type: 'inning:switch', half: 'bottom', score: { host: 0, guest: 0 } },
+        { type: 'game:over', winner: 'draw', score: { host: 0, guest: 0 } },
+      ]) {
+        playCalledStrikes(room, 7); // 兩出局一好球：不是三振，靠這一球出局
+        throwPitch(room);
+        clearSent(host, guest);
+
+        handleMessage(room.batter, { type: 'swing:attempt', ...swing });
+
+        const expected = [result, countUpdate({ outs: 3 }), last];
+        assert.deepEqual(host.sent, expected);
+        assert.deepEqual(guest.sent, expected);
+      }
+      assert.equal(room.state, 'game_over');
+    });
+  }
+});
+
 describe('下半局第三個出局（比賽結束）', () => {
+  it('只靠保送得分也能分出勝負：下半局加在 host，領先後仍打到第三個出局才結束', () => {
+    const { host, guest, room } = startGame();
+    playBalls(room, 4); // guest 1 分
+    retireSide(room);
+    playBalls(room, 8); // host 2 分
+
+    assert.deepEqual(room.count.score, { host: 2, guest: 1 });
+    assert.equal(room.state, 'pitcher_turn');
+    retireSide(room);
+
+    const expected = { type: 'game:over', winner: 'host', score: { host: 2, guest: 1 } };
+    assert.deepEqual(lastMessage(host), expected);
+    assert.deepEqual(lastMessage(guest), expected);
+  });
+
   it('雙方依序收到 hit:result、count:update（outs 為 3）與 game:over', () => {
     const { host, guest, room } = startGame();
     retireSide(room);
@@ -579,7 +767,7 @@ describe('下半局第三個出局（比賽結束）', () => {
     const before = snapshot(room);
 
     throwPitch(room);
-    handleMessage(host, { type: 'swing:attempt', timing: 1.0, directionX: 0 });
+    handleMessage(host, { type: 'swing:attempt', timing: 1.0, directionX: 0, directionY: 0, power: 0 });
     handleMessage(host, { type: 'pitch:no_swing' });
 
     assert.deepEqual(host.sent, []);
@@ -778,37 +966,39 @@ describe('勝負判定', () => {
 });
 
 describe('handleDisconnect', () => {
-  it('投手斷線時打者收到 opponent:disconnected，房間的 pitcher 變為 null', () => {
+  it('投手斷線時打者收到 opponent:disconnected，房間刪除，打者不再屬於任何房間', () => {
     const { host, guest, room } = startGame();
 
     handleDisconnect(host);
 
     assert.deepEqual(guest.sent, [{ type: 'opponent:disconnected' }]);
     assert.deepEqual(host.sent, []);
-    assert.equal(room.pitcher, null);
-    assert.equal(room.batter, guest);
+    assert.equal(getRoom(room.id), undefined);
+    assert.equal(guest._roomId, null);
   });
 
-  it('打者斷線時投手收到 opponent:disconnected，房間的 batter 變為 null', () => {
+  it('打者斷線時投手收到 opponent:disconnected，房間刪除，投手不再屬於任何房間', () => {
     const { host, guest, room } = startGame();
 
     handleDisconnect(guest);
 
     assert.deepEqual(host.sent, [{ type: 'opponent:disconnected' }]);
     assert.deepEqual(guest.sent, []);
-    assert.equal(room.batter, null);
-    assert.equal(room.pitcher, host);
+    assert.equal(getRoom(room.id), undefined);
+    assert.equal(host._roomId, null);
   });
 
-  it('斷線不會改變房間狀態、局數與計數', () => {
+  it('比賽途中（球飛行中）斷線同樣刪除房間，只送出 opponent:disconnected', () => {
     const { host, guest, room } = startGame();
     playHit(room);
     throwPitch(room);
-    const before = snapshot(room);
+    clearSent(host, guest);
 
     handleDisconnect(guest);
 
-    assert.deepEqual(snapshot(room), { ...before, batter: null });
+    assert.deepEqual(host.sent, [{ type: 'opponent:disconnected' }]);
+    assert.deepEqual(guest.sent, []);
+    assert.equal(getRoom(room.id), undefined);
   });
 
   it('連線不屬於任何房間時不丟出例外、不送出訊息', () => {
@@ -818,15 +1008,14 @@ describe('handleDisconnect', () => {
     assert.deepEqual(stranger.sent, []);
   });
 
-  it('房間只有一人時斷線不送出訊息', () => {
+  it('房間只有一人時斷線不送出訊息，房間刪除', () => {
     const { host, room } = createWaitingRoom();
     clearSent(host);
 
     assert.doesNotThrow(() => handleDisconnect(host));
 
     assert.deepEqual(host.sent, []);
-    assert.equal(room.pitcher, null);
-    assert.equal(room.batter, null);
+    assert.equal(getRoom(room.id), undefined);
   });
 
   it('雙方先後斷線：第二個斷線的人不會收到訊息、不丟出例外', () => {
@@ -854,25 +1043,151 @@ describe('handleDisconnect', () => {
     assert.equal(room.batter, guest);
   });
 
-  // 現況的缺陷，本 track 不修（斷線處理不在範圍內），這裡只把它固定下來：
-  // 上半局有人斷線後，留下的一方若讓第三個出局成立，handleInningOver 交換角色後
-  // 會對 null 設定 _role 而丟出 TypeError。此時 half、計數與角色都已被改掉，
-  // state 也已是 pitcher_turn（揮棒判定時就設好了），但 inning:switch 沒有送出。
-  // 在真正的伺服器上，這個例外會被 server/index.js 的 try/catch 接住並印成 Invalid message。
-  it('上半局投手斷線後的第三個出局：換局途中丟出 TypeError，不送出 inning:switch', () => {
+  it('上半局投手斷線後，打者再送出的判定訊息被忽略：不丟出例外、不換局', () => {
     const { host, guest, room } = startGame();
     playUntilLastStrike(room, host, guest);
     handleDisconnect(host);
     clearSent(host, guest);
 
-    assert.throws(() => handleMessage(guest, { type: 'pitch:no_swing' }), TypeError);
+    assert.doesNotThrow(() => handleMessage(guest, { type: 'pitch:no_swing' }));
 
-    assert.deepEqual(guest.sent, [STRIKE_RESULT, countUpdate({ outs: 3 })]);
-    assert.equal(room.half, 'bottom');
-    assert.equal(room.state, 'pitcher_turn');
-    assert.equal(room.pitcher, guest);
-    assert.equal(room.batter, null);
-    assert.equal(guest._role, 'pitcher');
-    assert.deepEqual(room.count, { strikes: 0, balls: 0, outs: 0, score: { host: 0, guest: 0 } });
+    assert.deepEqual(guest.sent, []);
+    assert.equal(room.half, 'top');
   });
+
+  it('任一方斷線後，舊代碼都得到 room_not_found，留下的人不會再收到舊房間的訊息', () => {
+    for (const leaver of ['host', 'guest']) {
+      const game = startGame();
+      const stayer = leaver === 'host' ? game.guest : game.host;
+      handleDisconnect(game[leaver]);
+      clearSent(stayer);
+      const third = createFakeWs();
+
+      handleMessage(third, { type: 'room:join', roomId: game.room.id });
+      handleDisconnect(third);
+
+      assert.deepEqual(third.sent, [{ type: 'room:error', error: 'room_not_found' }], leaver);
+      assert.deepEqual(stayer.sent, [], leaver);
+    }
+  });
+
+  it('對手斷線後，留下的人可以用同一條連線再開一場', () => {
+    const { host, guest } = startGame();
+    handleDisconnect(guest);
+    clearSent(host);
+
+    handleMessage(host, { type: 'room:create' });
+    const room = getRoom(lastMessage(host).roomId);
+    const next = createFakeWs();
+    handleMessage(next, { type: 'room:join', roomId: room.id });
+
+    assert.deepEqual(lastMessage(host), { type: 'game:ready', role: 'pitcher', seat: 'host' });
+    assert.deepEqual(next.sent, [{ type: 'game:ready', role: 'batter', seat: 'guest' }]);
+  });
+});
+
+describe('換房', () => {
+  it('等待中再建立一間：舊房間刪除，舊代碼不能把人拉走', () => {
+    const { host, room: oldRoom } = createWaitingRoom();
+    handleMessage(host, { type: 'room:create' });
+    const newRoom = getRoom(lastMessage(host).roomId);
+    clearSent(host);
+    const stranger = createFakeWs();
+
+    handleMessage(stranger, { type: 'room:join', roomId: oldRoom.id });
+
+    assert.deepEqual(stranger.sent, [{ type: 'room:error', error: 'room_not_found' }]);
+    assert.deepEqual(host.sent, []);
+    assert.equal(newRoom.pitcher, host);
+    assert.equal(host._roomId, newRoom.id);
+  });
+
+  it('比賽中建立新房間：原對手收到 opponent:disconnected，舊房間刪除', () => {
+    const { host, guest, room } = startGame();
+
+    handleMessage(guest, { type: 'room:create' });
+
+    assert.deepEqual(host.sent, [{ type: 'opponent:disconnected' }]);
+    assert.deepEqual(guest.sent.map((msg) => msg.type), ['room:created']);
+    assert.equal(guest._seat, 'host');
+    assert.equal(getRoom(room.id), undefined);
+  });
+
+  it('比賽中成功加入別的房間：原對手收到通知，新比賽不受舊對手影響', () => {
+    const { host: oldHost, guest: mover, room: oldRoom } = startGame();
+    const { host: newHost, room: newRoom } = createWaitingRoom();
+    clearSent(newHost);
+
+    handleMessage(mover, { type: 'room:join', roomId: newRoom.id });
+
+    assert.deepEqual(oldHost.sent, [{ type: 'opponent:disconnected' }]);
+    assert.deepEqual(mover.sent, [{ type: 'game:ready', role: 'batter', seat: 'guest' }]);
+    assert.deepEqual(newHost.sent, [{ type: 'game:ready', role: 'pitcher', seat: 'host' }]);
+    assert.equal(getRoom(oldRoom.id), undefined);
+    assert.equal(getRoom(newRoom.id), newRoom);
+
+    clearSent(mover, newHost);
+    handleDisconnect(oldHost);
+    assert.deepEqual(mover.sent, []);
+    assert.deepEqual(newHost.sent, []);
+  });
+
+  it('加入失敗（找不到、已滿、自己的房間）時，保留原本的比賽', () => {
+    const { host, guest, room } = startGame();
+    const { room: fullRoom } = startGame();
+    const before = snapshot(room);
+
+    for (const [roomId, error] of [
+      ['NO_SUCH_ROOM', 'room_not_found'],
+      [fullRoom.id, 'room_full'],
+      [room.id, 'room_full'],
+    ]) {
+      clearSent(host, guest);
+      handleMessage(guest, { type: 'room:join', roomId });
+
+      assert.deepEqual(guest.sent, [{ type: 'room:error', error }]);
+      assert.deepEqual(host.sent, []);
+      assert.equal(getRoom(room.id), room);
+      assert.equal(guest._roomId, room.id);
+      assert.deepEqual(snapshot(room), before);
+    }
+  });
+
+  it('房主加入自己等待中的房間會失敗，之後別人仍可加入', () => {
+    const { host, room } = createWaitingRoom();
+    clearSent(host);
+
+    handleMessage(host, { type: 'room:join', roomId: room.id });
+    assert.deepEqual(host.sent, [{ type: 'room:error', error: 'room_full' }]);
+
+    const guest = createFakeWs();
+    handleMessage(guest, { type: 'room:join', roomId: room.id });
+    assert.deepEqual(guest.sent, [{ type: 'game:ready', role: 'batter', seat: 'guest' }]);
+  });
+});
+
+describe('打擊訊息的角色檢查', () => {
+  for (const msg of [
+    { type: 'swing:attempt', timing: 1.0, directionX: 0, directionY: 0, power: 0 },
+    { type: 'pitch:no_swing' },
+  ]) {
+    it(`${msg.type} 由投手送出時被忽略，換局後依新的角色判斷`, () => {
+      const { host, guest, room } = startGame();
+      for (const pitcher of [host, guest]) {
+        assert.equal(room.pitcher, pitcher);
+        throwPitch(room);
+        clearSent(host, guest);
+        const before = snapshot(room);
+
+        handleMessage(pitcher, msg);
+
+        assert.deepEqual(host.sent, []);
+        assert.deepEqual(guest.sent, []);
+        assert.deepEqual(snapshot(room), before);
+
+        handleMessage(room.batter, { type: 'pitch:no_swing' });
+        if (pitcher === host) playCalledStrikes(room, 8); // 打完上半局
+      }
+    });
+  }
 });

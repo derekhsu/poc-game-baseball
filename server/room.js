@@ -29,10 +29,21 @@ function createRoom(pitcherWs) {
   return room;
 }
 
-function joinRoom(roomId, batterWs) {
+// 檢查能否加入，不改動任何狀態。可以加入時回傳 null，否則回傳錯誤代碼。
+// 換房時要先檢查、再離開舊房間，加入失敗才能保留原本的房間。
+function getJoinError(roomId, ws) {
   const room = rooms.get(roomId);
-  if (!room) return { error: 'room_not_found' };
-  if (room.batter) return { error: 'room_full' };
+  if (!room) return 'room_not_found';
+  // 自己的房間也視為已滿，否則同一條連線會同時是投手與打者
+  if (room.batter || room.pitcher === ws) return 'room_full';
+  return null;
+}
+
+// 呼叫前，連線必須已離開原本的房間（createRoom 亦同，見 messageHandler.js 的 leaveRoom）
+function joinRoom(roomId, batterWs) {
+  const error = getJoinError(roomId, batterWs);
+  if (error) return { error };
+  const room = rooms.get(roomId);
   room.batter = batterWs;
   batterWs._roomId = roomId;
   batterWs._role = 'batter';
@@ -49,9 +60,18 @@ function getRoomByWs(ws) {
   return rooms.get(ws._roomId);
 }
 
+// 玩家離開：房間直接刪除，雙方都不再屬於它（沒有重連機制，房間少一人就不能繼續）。
+// 回傳已刪除的房間，其中只剩留下的一方，供呼叫端通知；連線不在任何房間時回傳 null。
 function removePlayer(ws) {
   const room = getRoomByWs(ws);
   if (!room) return null;
+  rooms.delete(room.id);
+  for (const player of [room.pitcher, room.batter]) {
+    if (!player) continue;
+    player._roomId = null;
+    player._role = null;
+    player._seat = null;
+  }
   if (room.pitcher === ws) room.pitcher = null;
   if (room.batter === ws) room.batter = null;
   return room;
@@ -67,4 +87,4 @@ function sendTo(ws, type, payload = {}) {
   if (ws?.readyState === 1) ws.send(JSON.stringify({ type, ...payload }));
 }
 
-module.exports = { createRoom, joinRoom, getRoom, getRoomByWs, removePlayer, broadcast, sendTo };
+module.exports = { createRoom, getJoinError, joinRoom, getRoom, getRoomByWs, removePlayer, broadcast, sendTo };

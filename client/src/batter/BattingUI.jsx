@@ -2,62 +2,45 @@
 import { useBatting } from './useBatting';
 import { useGameStore } from '../store/useGameStore';
 
-const MAX_BOX = 110;
-const MIN_BOX = 36;
-
 export default function BattingUI() {
-  const { phase, power, cursorPos, handleMouseDown, handleMouseUp, handleMouseMove } = useBatting();
-  const { gameState } = useGameStore();
+  const { phase, isPitchLive, isReleased, power, hitBox } = useBatting();
+  const activePlay = useGameStore((state) => state.activePlay);
 
-  const boxSize = MAX_BOX - power * (MAX_BOX - MIN_BOX);
-  const showCursor = phase === 'aiming';
+  // 球飛出去時只看球。這裡不能改成不掛載：useBatting 要記得這一球已經回應過
+  if (activePlay) return null;
 
   return (
-    <div
-      style={{ ...overlay, cursor: showCursor ? 'none' : 'default' }}
-      onMouseDown={handleMouseDown}
-      onMouseUp={handleMouseUp}
-      onMouseMove={handleMouseMove}
-    >
-      {phase === 'idle' && gameState === 'ball_in_flight' && (
-        <p style={hint}>按住左鍵蓄力...</p>
-      )}
-      {phase === 'idle' && gameState === 'pitcher_turn' && (
-        <p style={hint}>等待投手投球</p>
-      )}
-      {phase === 'charging' && (
-        <div>
-          <p style={hint}>蓄力中... 放開選擇瞄準位置</p>
-          <div style={meterWrap}>
-            <div style={{ ...meterBar, width: `${power * 100}%` }} />
+    <>
+      {/* 面板只顯示提示；滑鼠操作在整個畫面都有效，見 useBatting */}
+      <div style={overlay} data-testid="batting-panel">
+        {phase === 'ready' && (
+          <p style={hint}>{isPitchLive ? '按住蓄力，球到本壘時放開揮棒' : '移動打擊框，等投手投球'}</p>
+        )}
+        {phase === 'charging' && (
+          <div>
+            {/* 球離手前放開是取消，所以還不能叫人放開 */}
+            <p style={hint}>{isReleased ? '放開就揮棒！' : '蓄力中，球到本壘時放開'}</p>
+            <div style={meterWrap}>
+              <div style={{ ...meterBar, width: `${power * 100}%` }} />
+            </div>
+            <p style={subhint}>力量越大打擊框越小</p>
           </div>
-          <p style={subhint}>力量越大打擊框越小</p>
+        )}
+        {(phase === 'locked' || phase === 'no_swing') && <p style={hint}>等待判定...</p>}
+      </div>
+
+      {/* 打擊框：框的外緣就是打得到的範圍。不能放在面板裡，面板的 transform 會讓定位改以面板為基準 */}
+      {hitBox && (
+        <div style={aimLayer}>
+          <div style={{ ...boxStyle, ...hitBox }} data-testid="hit-box" />
         </div>
       )}
-      {phase === 'aiming' && (
-        <p style={hint}>移動滑鼠瞄準，再按左鍵揮棒！</p>
-      )}
-      {phase === 'swung' && <p style={hint}>等待判定...</p>}
-
-      {/* 打擊框：跟隨滑鼠 */}
-      {showCursor && (
-        <div style={{
-          position: 'fixed',
-          left: cursorPos.x - boxSize / 2,
-          top: cursorPos.y - boxSize / 4,
-          width: boxSize,
-          height: boxSize / 2,
-          border: '3px solid #ffcc00',
-          borderRadius: 4,
-          pointerEvents: 'none',
-          background: '#ffcc0015',
-          zIndex: 20,
-        }} />
-      )}
-    </div>
+    </>
   );
 }
 
+const aimLayer = { position: 'absolute', inset: 0, overflow: 'hidden', cursor: 'none', zIndex: 20 };
+const boxStyle = { position: 'absolute', boxSizing: 'border-box', border: '3px solid #ffcc00', borderRadius: 4, background: '#ffcc0015' };
 const overlay = { position: 'absolute', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: '#000000bb', borderRadius: 12, padding: '14px 22px', color: '#fff', fontFamily: 'sans-serif', minWidth: 240, zIndex: 10, userSelect: 'none', textAlign: 'center' };
 const hint = { fontSize: 15, fontWeight: 'bold', marginBottom: 8 };
 const subhint = { fontSize: 12, color: '#aaa', marginTop: 4 };

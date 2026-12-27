@@ -5,10 +5,13 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 
+const { resolveAtBat } = require('../gameEngine');
 const { getFreePort, startServer, stopServer, connectClient } = require('./helpers/e2e');
 
 // 整個測試（含啟動與清理）的上限；伺服器卡住時讓測試失敗，而不是讓整個測試行程掛著
 const SUITE_TIMEOUT_MS = 20000;
+
+const PERFECT_SWING = { timing: 1.0, directionX: 0, directionY: 0, power: 0 };
 
 const STRIKES_PER_OUT = 3;
 const OUTS_PER_HALF = 3;
@@ -46,10 +49,10 @@ describe('端對端：走完一場比賽', { timeout: SUITE_TIMEOUT_MS }, () => 
     assert.deepEqual(await pitcher.next(), { type: 'pitch:confirmed' });
   }
 
-  // 雙方都應依序收到 hit:result 與 count:update
-  async function expectResult(outcome, label, count) {
+  // 雙方都應依序收到 hit:result 與 count:update；球飛出去時 extra 帶 play
+  async function expectResult(outcome, label, swung, count, extra = {}) {
     for (const client of [host, guest]) {
-      assert.deepEqual(await client.next(), { type: 'hit:result', outcome, label }, client.name);
+      assert.deepEqual(await client.next(), { type: 'hit:result', outcome, label, swung, ...extra }, client.name);
       assert.deepEqual(await client.next(), { type: 'count:update', ...count }, client.name);
     }
   }
@@ -57,8 +60,11 @@ describe('端對端：走完一場比賽', { timeout: SUITE_TIMEOUT_MS }, () => 
   // 打一支安打：時機完美、方向正對落點
   async function playHit(pitcher, batter, count) {
     await throwPitch(pitcher, batter);
-    batter.send('swing:attempt', { timing: 1.0, directionX: 0 });
-    await expectResult('hit', 'HIT!', count);
+    batter.send('swing:attempt', PERFECT_SWING);
+    // 經過 JSON 傳送後數值不變，可以和直接計算的結果完全比對
+    const { play } = resolveAtBat({ type: 'fastball', targetX: 0, targetY: 0 }, PERFECT_SWING);
+    assert.ok(play);
+    await expectResult('hit', 'HIT!', true, count, { play });
   }
 
   // 以 9 次「好球帶內投球 + 未揮棒」結束半局，每一球都核對計數
@@ -69,7 +75,7 @@ describe('端對端：走完一場比賽', { timeout: SUITE_TIMEOUT_MS }, () => 
 
         await throwPitch(pitcher, batter);
         batter.send('pitch:no_swing');
-        await expectResult('strike', 'STRIKE!', {
+        await expectResult('strike', 'STRIKE!', false, {
           strikes: isOut ? 0 : strikes,
           balls: 0,
           outs: isOut ? outs + 1 : outs,
@@ -130,5 +136,35 @@ describe('端對端：走完一場比賽', { timeout: SUITE_TIMEOUT_MS }, () => 
       );
       assert.deepEqual(client.pending(), [], client.name);
     }
+  });
+});
+
+describe('端對端：對手離開', { timeout: SUITE_TIMEOUT_MS }, () => {
+  let server;
+  const clients = [];
+
+  before(async () => {
+    server = await startServer(await getFreePort());
+  });
+
+  after(async () => {
+    await Promise.all(clients.map((client) => client.close()));
+    await stopServer(server?.child);
+  });
+
+  it('關閉連線後對手收到通知，舊代碼得到 room_not_found', async () => {
+    for (const name of ['host', 'guest', 'third']) clients.push(await connectClient(server.url, name));
+    const [host, guest, third] = clients;
+    host.send('room:create');
+    const { roomId } = await host.next();
+    guest.send('room:join', { roomId });
+    await host.next();
+    await guest.next();
+
+    await host.close();
+
+    assert.deepEqual(await guest.next(), { type: 'opponent:disconnected' });
+    third.send('room:join', { roomId });
+    assert.deepEqual(await third.next(), { type: 'room:error', error: 'room_not_found' });
   });
 });

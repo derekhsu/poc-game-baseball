@@ -1,27 +1,57 @@
 // client/src/scene/BaseballField.jsx
 import * as THREE from 'three';
+import { FIELD } from './battedBall';
+import { STRIKE_ZONE } from './strikeZone';
 
-const STRIKE_ZONE = { w: 1.2, h: 1.6 };
+const ZONE_POSITION = [0, STRIKE_ZONE.centerY, STRIKE_ZONE.z];
+const ZONE_SIZE = [STRIKE_ZONE.halfWidth * 2, STRIKE_ZONE.halfHeight * 2, 0.02];
+const ZONE_BOX = new THREE.BoxGeometry(...ZONE_SIZE);
+
+// 投手丘的外形：中間是平台，外圍緩緩斜到地面。
+// 投球動畫是在平地上做的，跨步腳最遠踩到投手前方 0.95 公尺，所以平台要蓋住整個動作，腳才不會懸空；
+// 平台中心因此比投手（z = -18.4）往本壘移 0.2 公尺。平台高度就是投手腳底的高度，不可改變。
+const MOUND_CENTER_Z = -18.2;
+const MOUND_TOP_Y = 0.2;
+const MOUND_BASE_Y = -0.12; // 略低於地面（-0.1），邊緣才不會露出縫隙
+const MOUND_TOP_RADIUS = 0.9;
+const MOUND_BASE_RADIUS = 2.9;
+const MOUND_SLOPE_STEPS = 12;
+const MOUND_PROFILE = [new THREE.Vector2(0, MOUND_TOP_Y)];
+for (let i = 0; i <= MOUND_SLOPE_STEPS; i++) {
+  const t = i / MOUND_SLOPE_STEPS;
+  const drop = t * t * (3 - 2 * t); // 兩端平緩，沒有明顯的稜線
+  MOUND_PROFILE.push(new THREE.Vector2(
+    MOUND_TOP_RADIUS + (MOUND_BASE_RADIUS - MOUND_TOP_RADIUS) * t,
+    MOUND_TOP_Y + (MOUND_BASE_Y - MOUND_TOP_Y) * drop,
+  ));
+}
+// LatheGeometry 的正面取決於輪廓方向：由外往內繞，正面才朝上
+const MOUND_GEOMETRY = new THREE.LatheGeometry(MOUND_PROFILE.reverse(), 48);
+
+// 草地往外野延伸到最遠的全壘打落點（約 118 公尺）之後。
+// 本壘後方維持在 20 公尺：投手鏡頭看得到那一側，再往後延伸，好球帶後面的深色背景會變成草地
+const GRASS_BACK_Z = 20;
+const GRASS_FRONT_Z = -130;
+const GRASS_WIDTH = 400; // 寬螢幕的球場鏡頭才看不到左右兩端
 
 export default function BaseballField() {
   return (
     <group>
       {/* 地面 */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.1, 0]}>
-        <planeGeometry args={[40, 40]} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.1, (GRASS_BACK_Z + GRASS_FRONT_Z) / 2]}>
+        <planeGeometry args={[GRASS_WIDTH, GRASS_BACK_Z - GRASS_FRONT_Z]} />
         <meshStandardMaterial color="#3d6b47" />
       </mesh>
 
-      {/* 內野土 */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.09, -9]}>
-        <planeGeometry args={[18, 18]} />
-        <meshStandardMaterial color="#c8a96e" />
+      {/* 內野土：兩條界外線之間的扇形，範圍就是「滾不出內野」的界線。用深色，白球經過時才看得清楚 */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.09, 0]}>
+        <circleGeometry args={[FIELD.infield, 32, Math.PI / 4, Math.PI / 2]} />
+        <meshStandardMaterial color="#6b4226" />
       </mesh>
 
       {/* 投手丘 */}
-      <mesh position={[0, 0.05, -18.4]}>
-        <cylinderGeometry args={[2.7, 2.7, 0.3, 32]} />
-        <meshStandardMaterial color="#b8996e" />
+      <mesh geometry={MOUND_GEOMETRY} position={[0, 0, MOUND_CENTER_Z]}>
+        <meshStandardMaterial color="#7a4e2d" />
       </mesh>
 
       {/* 本壘板 */}
@@ -31,14 +61,14 @@ export default function BaseballField() {
       </mesh>
 
       {/* 好球帶（半透明面） */}
-      <mesh position={[0, 0.9, 0]}>
-        <boxGeometry args={[STRIKE_ZONE.w, STRIKE_ZONE.h, 0.02]} />
+      <mesh position={ZONE_POSITION}>
+        <boxGeometry args={ZONE_SIZE} />
         <meshStandardMaterial color="#00ffff" transparent opacity={0.08} />
       </mesh>
 
       {/* 好球帶邊框 */}
-      <lineSegments position={[0, 0.9, 0]}>
-        <edgesGeometry args={[new THREE.BoxGeometry(STRIKE_ZONE.w, STRIKE_ZONE.h, 0.02)]} />
+      <lineSegments position={ZONE_POSITION}>
+        <edgesGeometry args={[ZONE_BOX]} />
         <lineBasicMaterial color="#00ffff" />
       </lineSegments>
 
