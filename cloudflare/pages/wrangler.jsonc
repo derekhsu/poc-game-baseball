@@ -1,0 +1,12 @@
+{
+  // 自己的網域使用的網站（選用），步驟見 docs/deployment.md 的「使用自己的網域」。
+  // Workers 的自訂網域要求 DNS 在 Cloudflare，Pages 的子網域只要一筆 CNAME，所以網頁另外放一份在這裡。
+  // 遊戲伺服器只有一個：/ws 轉給 ../wrangler.jsonc 的 Worker，從哪個網址進來都在同一批房間。
+  // 這個檔案是公開的，不可放帳號代號、金鑰或個人資料。
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "baseball-1v1-site", // 不可與 Worker 同名：本機模擬時網站會沒有回應
+  "pages_build_output_dir": "../../client/dist",
+  "compatibility_date": "2026-12-25",
+  "send_metrics": false,
+  "services": [{ "binding": "GAME_WORKER", "service": "baseball-1v1" }]
+}

@@ -8,8 +8,8 @@ conductor/.conductor_session_log
 
 # 只裝在 cloudflare/ 的部署工具與它的暫存、本機金鑰（server/node_modules 仍進版控）
 cloudflare/node_modules/
-cloudflare/.wrangler/
-cloudflare/.dev.vars
+cloudflare/**/.wrangler/
+cloudflare/**/.dev.vars
 
 # Claude Code 的個人設定（.claude/ 其餘的檔案進版控）
 .claude/settings.local.json

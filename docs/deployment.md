@@ -50,21 +50,44 @@ npm test         # 以同一個模擬環境執行自動測試
 
    金鑰只放在 Cloudflare，不要寫進任何檔案。
 
-## 用自己的網域轉址（選用）
+## 使用自己的網域（選用）
 
-DNS 不在 Cloudflare 的網域，也可以把一個子網域轉到遊戲網址。以 Gandi 為例，轉址是免費的：
+DNS 留在原本的網域商，只要能新增 CNAME 就可以，例如 `baseball.example.com`。Workers 的自訂網域要求整個網域的 DNS 移到 Cloudflare，但 **Pages 的子網域不用**，所以做法是：
 
-1. 登入 Gandi，選擇網域，開啟 **Web Forwarding** 分頁，新增一筆轉址。
-2. 來源填子網域，例如 `baseball`；目的地填部署後得到的 `https://….workers.dev` 網址。
-3. 類型選**暫時轉址**（temporary）。永久轉址會被瀏覽器記住，以後改網址時，去過的玩家仍可能被帶到舊位置。不要選遮罩轉址（masked），它把遊戲放在框架裡，部分瀏覽器會擋。
-4. 協定先選 HTTP，確認能轉到遊戲後，再改成 HTTP 與 HTTPS 都轉，並依 Gandi 寄來的確認信啟用憑證。
+- Pages 專案 `baseball-1v1-site` 放一份相同的網頁，設定在 `cloudflare/pages/`。
+- 對戰連線（`/ws`）由它轉給原本的 Worker。`workers.dev` 的網址照常可用，兩個網址的玩家在同一批房間。
+- 同樣是免費方案。每條連線會多用 1 次請求額度。
 
-玩家進入遊戲後，網址列與分享連結都是 `workers.dev` 的網址。要讓網址列維持自己的網域，必須把整個網域的 DNS 移到 Cloudflare，現有的網站與信箱記錄也要一併搬過去。
+> 本機模擬環境已驗證，線上還沒有執行過。
+
+先完成「第一次上線」，再依序執行。**第 2 步一定要在第 3 步之前**，否則網址會顯示錯誤。
+
+1. 建立專案並部署。完成後會顯示 `https://<專案>.pages.dev`，先開啟它，確認可以建立房間。
+
+   ```bash
+   cd cloudflare
+   npx wrangler pages project create baseball-1v1-site --production-branch main
+   npm run deploy:pages
+   ```
+
+2. 登入 <https://dash.cloudflare.com>，進入 Workers & Pages，選擇 `baseball-1v1-site`，在 **Custom domains** 新增 `baseball.example.com`。畫面會列出要設定的 CNAME。
+3. 到網域商（例如 Gandi 的 DNS Records）新增一筆，不要動到其他紀錄：
+
+   | 類型 | 名稱 | 指向 |
+   |---|---|---|
+   | CNAME | `baseball` | 第 1 步得到的 `<專案>.pages.dev` |
+
+4. 等 Cloudflare 顯示該網域為 Active（憑證會自動申請），再用新網址打一場確認。
+
+同一個名稱不可同時設定網域商的轉址（Web Forwarding）。網域有 CAA 紀錄時，要允許 Cloudflare 使用的憑證機構，否則憑證申請會失敗。
+
+本機測試：`npm run dev:pages`，網址是 `http://localhost:8294`。
 
 ## 更新版本
 
 ```bash
 cd cloudflare && npm run deploy
+npm run deploy:pages             # 有使用自己的網域時才需要，兩個都要更新
 ```
 
 **進行中的比賽會中斷**，玩家會看到「與伺服器的連線已中斷」並回到大廳，之後自動連上新版。揮棒紀錄會保留。更新前就開著的網頁仍是舊程式，請玩家重新整理。
@@ -86,7 +109,7 @@ npx wrangler versions list
 npx wrangler rollback <版本代號>
 ```
 
-兩種方式都會中斷進行中的比賽，揮棒紀錄不受影響。
+兩種方式都會中斷進行中的比賽，揮棒紀錄不受影響。有使用自己的網域時，Pages 的網頁也要換回同一版：切到舊的 commit 執行 `npm run deploy:pages`，或在後台該專案的 Deployments 選擇舊版回復。
 
 ## 下載揮棒紀錄
 
@@ -146,4 +169,4 @@ curl -f -H "Authorization: Bearer $EXPORT_KEY" https://<你的網址>/swings -o 
 cd cloudflare && npx wrangler delete
 ```
 
-這會刪除網站、所有房間與揮棒紀錄。
+這會刪除網站、所有房間與揮棒紀錄。有使用自己的網域時，先在網域商刪除 CNAME、在後台移除自訂網域，再執行 `npx wrangler pages project delete baseball-1v1-site`；要在刪除 Worker 之前做。

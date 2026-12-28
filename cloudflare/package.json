@@ -6,8 +6,10 @@
     "check": "node scripts/check-models.mjs",
     "build": "npm run check && npm --prefix ../client run build",
     "dev": "wrangler dev --port 8293",
-    "test": "node --test \"test/**/*.test.js\"",
-    "deploy": "wrangler deploy"
+    "dev:pages": "npm run build && wrangler pages dev --cwd pages -c wrangler.jsonc -c ../wrangler.jsonc --port 8294 --inspector-port 9230",
+    "test": "node --test --test-concurrency=1 \"test/**/*.test.js\"",
+    "deploy": "wrangler deploy",
+    "deploy:pages": "npm run build && wrangler pages deploy --cwd pages --branch main"
   },
   "engines": {
     "node": ">=22.12.0"

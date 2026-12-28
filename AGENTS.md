@@ -29,6 +29,7 @@ cloudflare/             線上版的轉接層與部署設定（ESM），wrangler
   src/index.js          Worker 與 Durable Object：把 Cloudflare 的 WebSocket 接到 gameServer.js
   src/swingLogDb.js     揮棒紀錄寫進 SQLite 與匯出
   wrangler.jsonc        Cloudflare 的設定
+  pages/                自己的網域使用的 Pages 網站：同一份網頁，/ws 轉給上面的 Worker
   scripts/              部署前檢查動畫檔
   test/                 以本機模擬環境執行的端對端測試
 client/                 Vite + React 19（ESM）
@@ -103,6 +104,7 @@ cd cloudflare && npm test       # 以模擬環境執行端對端測試，也會�
 node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 2 分半
 ```
 
+- 用自己的網域（Pages）在本機試：`cd cloudflare && npm run dev:pages`，網址 http://localhost:8294。
 - 部署步驟見 `docs/deployment.md`。**不可自行登入、部署或建立線上資源**，要由使用者執行，或由使用者以 `/deploy-online` 明確要求。
 
 - 用戶端的伺服器位址來自 `VITE_WS_URL`。`client/.env.development` 只在 `npm run dev` 時生效；`npm run build` 沒有設定時連到同一個網址的 `/ws`（https 用 wss）。
@@ -205,6 +207,7 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 - **雙方的模型都載入完才開始**，由伺服器把關（房間狀態 `loading`，期間的投球一律忽略）。載入狀態跟著連線，不跟著房間，所以每次重新連線都要再送 `player:loaded`；模型本身整個頁面只載入一次。`Character.jsx` 用 `getPlayerModel` 直接取得，不可在載入完成前掛載 `Game`。
 - **壞掉的輸入只關閉那條連線**：不合法的訊框、過大的訊息、不是 JSON 物件。新增連線事件時記得 `ws` 的 `error` 一定要監聽，否則整個程序會結束。錯誤紀錄有限量，不可寫入訊息內容或 IP。
 - **線上版只能有一個 Durable Object，也不可改用休眠版的 WebSocket**（`ctx.acceptWebSocket`），房間在記憶體裡，休眠後會消失。沒有人連線時要停掉心跳計時器，否則會一直佔用免費額度。更新版本會中斷進行中的比賽。
+- **線上可能有兩個網址，遊戲伺服器只有一個。** Pages 網站（`cloudflare/pages/`）只放網頁並轉送 `/ws`，Worker 新增要給網頁使用的路徑時，`pages/functions/` 也要加；`/swings` 不可轉送。Pages 專案不可與 Worker 同名，否則本機模擬時網站會沒有回應。兩邊要一起部署。
 - **揮棒紀錄是匿名的**：不可加入 IP、User-Agent、房間代碼。Cloudflare 免費方案每天只能寫 100,000 列，超過會讓整個伺服器當天無法啟動，所以 `SWING_LOG_MAX_ROWS` 是總筆數上限，不可調到接近這個數字。Node.js 伺服器要設定 `SWING_LOG_FILE` 才會寫檔。
 - **自己的連線中斷時回到大廳並顯示提示**（store 的 `connectionLost`），等待對手與比賽中都一樣；結束畫面保留結果，但最後一球的大字停留中斷線會直接回大廳。只有連上後意外中斷才算，連不上、主動關閉與舊連線遲到的事件都不算。大廳依 `connectionStatus` 停用按鈕，自動重試間隔在 `connection.js` 的 `RETRY_DELAYS_MS`；伺服器滿員時改為一分鐘（`FULL_RETRY_MS`），每次重試都會用掉免費額度，不可縮短。`send` 在沒連上時會直接丟掉訊息，新增操作時要確定斷線後不會停在等待畫面。
 - **觀戰者不是玩家。** 伺服器只記在 `room.spectators` 與連線的 `_watching`，不可設定 `_roomId`、`_role`、`_seat`，否則離線時會刪除房間。用戶端的 `role`、`seat`、`roomId` 一律是 `null`；場上的席位由局數推算（`getPitcherSeat`），換局用 `getNextRole`，不可寫成「不是投手就變成投手」。觀戰代碼與房間代碼不同，只給房主，以及同時公開時的首頁列表；觀戰者不可收到房間代碼。

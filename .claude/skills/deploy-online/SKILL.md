@@ -24,16 +24,18 @@ disable-model-invocation: true
 
 ```bash
 cd cloudflare && npm run deploy
+npx wrangler pages project list   # 有 baseball-1v1-site 才執行下一行
+npm run deploy:pages
 ```
 
-記下輸出的網址與版本代號，回復時會用到。
+兩個都要更新，否則兩個網址的網頁會是不同版本。記下輸出的網址與版本代號，回復時會用到。
 
 ## 3. 部署後
 
 對線上網址實際檢查，不要只看部署指令成功：
 
 1. 首頁回應 200，網頁載入的程式檔名與剛建置的 `client/dist` 相同。
-2. 用 `playtest/match.mjs --url <網址>` 打完一場；這次改到觀戰時加 `--spectators 2`。只跑一次，不要執行 `protocol.mjs --part limits`，它會占滿真人的名額。
+2. 用 `playtest/match.mjs --url <網址>` 打完一場；這次改到觀戰時加 `--spectators 2`。有自己的網域時用那個網址打，另外確認 `workers.dev` 的首頁檔名相同。只跑一次，不要執行 `protocol.mjs --part limits`，它會占滿真人的名額。
 3. 記下測試的比賽編號（下載紀錄後，時間落在測試期間的那一場），之後分析時要排除。
 
 檢查失敗時，把現象與回復舊版的指令告訴使用者，由使用者決定要不要回復。
