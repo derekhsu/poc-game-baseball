@@ -97,8 +97,8 @@ describe('端對端：走完一場比賽', { timeout: SUITE_TIMEOUT_MS }, () => 
     assert.deepEqual(Object.keys(created).sort(), ['role', 'roomId', 'seat', 'type']);
 
     guest.send('room:join', { roomId: created.roomId });
-    assert.deepEqual(await host.next(), { type: 'game:ready', role: 'pitcher', seat: 'host' });
-    assert.deepEqual(await guest.next(), { type: 'game:ready', role: 'batter', seat: 'guest' });
+    assert.deepEqual(await host.next(), { type: 'game:ready', role: 'pitcher', seat: 'host', names: { host: null, guest: null } });
+    assert.deepEqual(await guest.next(), { type: 'game:ready', role: 'batter', seat: 'guest', names: { host: null, guest: null } });
 
     // 上半局：host 投球、guest 打擊
     await playHit(host, guest, { strikes: 0, balls: 0, outs: 0, score: { host: 0, guest: 1 } });

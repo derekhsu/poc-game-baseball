@@ -137,7 +137,7 @@ describe('進場', () => {
   it('等待時進場，之後依序收到載入中、開始的快照；玩家得知人數', () => {
     const { host, room, watchId } = env.openRoom();
     const spectator = env.watch(watchId);
-    const state = { type: 'spectate:state', half: 'top', count: COUNT, score: { host: 0, guest: 0 }, winner: null };
+    const state = { type: 'spectate:state', half: 'top', count: COUNT, score: { host: 0, guest: 0 }, winner: null, names: { host: null, guest: null } };
     assert.deepEqual(lastMessage(spectator), { ...state, state: 'waiting' });
     assert.equal(lastMessage(host).watching, 1);
 

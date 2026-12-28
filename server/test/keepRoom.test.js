@@ -224,8 +224,8 @@ describe('再來一局', () => {
     assert.deepEqual(room.count, { strikes: 0, balls: 0, outs: 0, score: { host: 0, guest: 0 } });
     assert.equal(room.currentPitch, null);
     assert.notEqual(room.matchId, oldMatch);
-    assert.deepEqual(lastMessage(host), { type: 'game:ready', role: 'pitcher', seat: 'host' });
-    assert.deepEqual(lastMessage(guest), { type: 'game:ready', role: 'batter', seat: 'guest' });
+    assert.deepEqual(lastMessage(host), { type: 'game:ready', role: 'pitcher', seat: 'host', names: { host: null, guest: null } });
+    assert.deepEqual(lastMessage(guest), { type: 'game:ready', role: 'batter', seat: 'guest', names: { host: null, guest: null } });
 
     // 新的一場打得完，先後與勝負照常
     clearSent(host, guest);

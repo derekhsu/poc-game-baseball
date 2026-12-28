@@ -14,6 +14,7 @@ server/                 遊戲伺服器（CommonJS）；除了 index.js 與 swin
   gameServer.js         組成一個遊戲伺服器（連線、訊息、心跳、揮棒紀錄），不碰網路
   connections.js        每條連線的管理：心跳、人數與訊息頻率上限、壞掉的輸入、關閉的原因
   config.js             所有上限與間隔的預設值，可用環境變數覆寫
+  nickname.js           純函式：暱稱的整理（cleanName）；連線的名字只在這裡設定
   rateLimit.js、limitedLog.js  訊息頻率限制；限量的錯誤紀錄
   swingRecord.js        純函式：把一球整理成一筆匿名的揮棒紀錄
   swingLogFile.js       把揮棒紀錄附加到檔案（只有 Node.js 伺服器使用）
@@ -39,6 +40,8 @@ client/                 Vite + React 19（ESM）
   src/socket.js         分享連結自動加入、離開頁面時關閉連線，伺服器訊息 → store
   src/resultHold.js     判定後的停留（球飛行與大字）與訊息排隊（不碰 DOM 與 WebSocket）
   src/titleNotice.js    房主的分頁在背景時有人加入，改分頁標題提醒
+  src/nickname.js       暱稱的整理（伺服器的副本）、存在瀏覽器與送出的時機（不碰 DOM 與 WebSocket）
+  src/greeting.js       每次連上時送出訊息的順序
   src/rematch.js        打完後「再來一局」的送出、等回覆與停止等待（不碰 DOM 與 WebSocket）
   src/watching.js       觀戰端的流程：進場、快照、斷線後回來與結束（不碰 DOM 與 WebSocket）
   src/store/            zustand 全域狀態（useGameStore）
@@ -46,6 +49,8 @@ client/                 Vite + React 19（ESM）
   src/components/       Lobby / Loading（等雙方載入）/ Game / GameOver / ScoreBoard / ResultBanner / ConnectionStatus
                         公開房間：PublicControl（房主的開關）/ PublicRoomList（首頁的列表）
                         觀戰：SpectatingControl（房主的開關）/ SpectatorCount（玩家看到的人數）/ Watch / SpectatorBar
+  src/components/Invite.jsx、NicknameField.jsx  邀請連結的暱稱小畫面；首頁與它共用的暱稱欄位
+  src/components/playerNames.js 純函式：暱稱 → 「對手」與隊伍的稱呼
   src/components/watchText.js   純函式：觀戰頁面的狀態與結束原因 → 中文說明
   src/components/roomRows.js    純函式：公開房間列表的各列，游標在列表內時維持順序
   src/components/rematchView.js 純函式：結果畫面的「再來一局」可不可以按與說明
@@ -130,6 +135,7 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 | C→S | `heartbeat` | —（收到心跳就回覆） |
 | C→S | `ping` | —（一段時間沒收到心跳時詢問） |
 | C→S | `player:loaded` | —（模型載入完成，每次連上都要送） |
+| C→S | `player:set_name` | `name`（不在房間也沒在觀戰時才有效，沒有回覆） |
 | C→S | `room:create` | — |
 | C→S | `room:join` | `roomId` |
 | C→S | `room:set_spectating` | `enabled`（只有房主在 `waiting` 時有效） |
@@ -143,14 +149,14 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 | S→C | `heartbeat` / `pong` | — |
 | S→C | `room:created` | `roomId`, `role`, `seat`（固定為 `host`） |
 | S→C | `room:error` | `error`（`room_not_found` / `room_full` / `room_limit` / `public_room_gone`） |
-| S→C | `room:loading` | `role`, `seat`, `opponentLoaded`（雙方到齊但有人還沒載入完） |
-| S→C | `game:ready` | `role`, `seat`（各自收到自己的席位；雙方都載入完才送，收到就開始） |
+| S→C | `room:loading` | `role`, `seat`, `opponentLoaded`, `names`（`{ host, guest }`，沒有暱稱為 `null`；雙方到齊但有人還沒載入完） |
+| S→C | `game:ready` | `role`, `seat`, `names`（各自收到自己的席位；雙方都載入完才送，收到就開始） |
 | S→C | `room:waiting` | `role`, `seat`；加入的一方在第一球前離開，只送房主，之後接著重送 `room:public` 與 `room:spectating` |
 | S→C | `room:rematch` | `you`, `opponent`（各自有沒有按「再來一局」）；只送玩家。兩人都按了不送這則，直接 `game:ready` |
 | S→C | `room:public` | `enabled`；只送房主，回應 `room:set_public`，回到等待時也會送 |
-| S→C | `room:list` | `waiting`（`[{ listId, waitedSec }]`）, `playing`（`[{ watchId, watching }]`）；只送不在房間也沒在觀戰的人，隨時會到；剛連上就會收到，所以用連結進來的人也會先收到一次 |
+| S→C | `room:list` | `waiting`（`[{ listId, name, waitedSec }]`，`name` 是房主的暱稱）, `playing`（`[{ watchId, watching, names }]`）；只送不在房間也沒在觀戰的人，隨時會到；剛連上就會收到，所以用連結進來的人也會先收到一次 |
 | S→C | `room:spectating` | `enabled`, `watching`（人數）, `watchId`（只給房主）；只送玩家，沒開放過就不送 |
-| S→C | `spectate:state` | `state`, `half`, `count`（`{ strikes, balls, outs }`）, `score`, `winner`；只送觀戰者 |
+| S→C | `spectate:state` | `state`, `half`, `count`（`{ strikes, balls, outs }`）, `score`, `winner`, `names`；只送觀戰者 |
 | S→C | `spectate:error` | `error`（`spectate_not_found` / `spectate_full` / `already_playing`） |
 | S→C | `spectate:ended` | `reason`（`closed` / `player_left` / `finished`）；只送觀戰者 |
 | S→C | `pitch:incoming`（打者、觀戰者）/ `pitch:confirmed`（投手） | 球路資料 / — |
@@ -227,6 +233,12 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 - **觀戰中途加入不補播正在飛的球**，快照只有計數，從這一球的結果開始看。分頁離開畫面 10 秒以上，回來時會重新取得快照。
 - **有沒有投過球看 `room.hasPitched`**（接受合法的 `pitch:throw` 時設定），不可從球數或比分推測。`createMatchState`（`room.js`）是一場比賽的狀態，建立房間與再來一局共用，新增單場欄位加在這裡。
 - **回到等待時訊息順序不可顛倒**：先 `room:waiting`，再 `room:public` 與 `room:spectating`，因為用戶端收到前者時會 `resetMatch`。公開的房間換一組 `listId`，等待時間重新起算（`publicRooms.js` 的 `relist`）。`room:create` 的房間上限只在離開真的會刪房時才扣掉原本那一間。
+- **暱稱記在連線上**（`ws._name`，由 `server/nickname.js` 的 `setIdentity` 設定），不複製到房間、不寫進揮棒紀錄與任何紀錄檔。只有不在房間也沒觀戰的連線能改，所以整場不變；訊息裡的 `names` 由 `room.js` 的 `getNames` 依席位即時取得。
+- **每次重新連線都要再送暱稱**，而且要在加入房間與觀戰之前（`greeting.js`）。建立或加入房間前由 `requestRoom` 先確定欄位裡的字。打字時不整理、不送出，否則會打斷組字。
+- **`cleanName` 在 `server/nickname.js` 與 `client/src/nickname.js` 各有一份**（測試比對），以伺服器的結果為準。不合法只當成沒有暱稱，不可關閉連線。不可用 `\p{C}`。
+- **暱稱是別人輸入的文字**，只能以文字顯示，不可放進 HTML、網址或紀錄檔。顯示的地方要給固定寬度或可收縮並以「…」截斷（記分板、房間列表、結束畫面）。沒有暱稱時維持原本的文字（「對手」「紅隊」「藍隊」）；舊版伺服器沒有 `names`，用 `readNames` 補成 `null`。觀戰一律帶隊伍名稱，兩人同名才分得出來。
+- **公開房間列表的比對 key 含比賽中兩人的暱稱**：第一球前對手換人時，`watchId` 與人數可能都和上次相同。
+- **邀請小畫面**（`inviteRoomId`）只在沒有暱稱而且沒問過時出現，按「加入比賽」才算問過。`endRoomRequest` 與 `resetMatch` 會清掉它；斷線與從上一頁快取還原要回到首頁並顯示說明。它的「加入比賽」與準備畫面（`Loading.jsx`）的「離開房間」位置重疊，所以後者進場 1 秒內不能按，否則連點兩下會離開剛進去的房間。
 - **再來一局在同一個房間進行**（QA S2-6 的修正）：兩人都送 `room:rematch` 才開始，房主一律先投（`getPitcherSeat` 依賴這一點），每一場換新的 `matchId`。用戶端送出後 5 秒沒有回覆就停止等待（`rematch.js`，舊版伺服器不認得這則訊息）。打完後對手離開時**不可** `cancelResultHold`，最後一球停留中排隊的 `game:over` 要照常播完。
 - **已知限制：部署前就開著的舊網頁當房主時，不認得 `room:waiting`**，加入的人在第一球前離開後會停在比賽畫面，重新整理可回首頁（只在部署後的短時間內發生，不為此保留舊路徑）。
 - **新的一場從 `resetMatch` 開始。** 斷線或打完後可以不重新整理就再開一場，所以收到 `game:ready` 時由 store 的 `resetMatch` 清掉上一場的狀態；store 新增與單場比賽有關的欄位時，要一併加進 `resetMatch`（QA S1-4，已修復）。
@@ -240,4 +252,4 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 - 專案 agent 可以由主對話指派，也可以自己開一個分頁：`claude --agent playtester --effort medium`（`game-dev` 相同）。開成分頁時要加 `--effort`，個人設定中該模型的 effort 會蓋過 agent 檔案裡的值。
 - 以 Conductor track 進行的工作依 `conductor/workflow.md` 執行（先寫測試、逐項任務 commit）；變更技術棧前先更新 `conductor/tech-stack.md`。
 - commit 標題用 Conventional Commits 的英文 type，說明用繁體中文，例如 `fix(client): 判定結束後重設投球面板`。
-- 範圍以 `docs/pm/2025-08-19-prd.md` 為準：帳號、配對、AI 對手、行動裝置最佳化都不在 MVP 內。觀戰是後來加入的，見 PRD 第 3 節。
+- 範圍以 `docs/pm/2025-08-19-prd.md` 第 3 節為準：強制登入、自動配對、AI 對手、行動裝置最佳化都不做。觀戰是後來加入的；公開房間列表與玩家身分（暱稱、選用的登入、戰績與排行榜、打擊分析）同意在 MVP 之後分階段加入。玩家身分的規格在 `docs/plans/2026-12-28-player-identity-design.md`，目前只做了暱稱。

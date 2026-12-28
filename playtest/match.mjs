@@ -2,11 +2,13 @@
 // 打完整一場：兩位玩家（可加觀眾）以真實滑鼠投打，逐球比對各端的結果、計數與記分板。約 2 分半鐘。
 //   node playtest/match.mjs                    只有兩位玩家
 //   node playtest/match.mjs --spectators 2     加兩位觀眾，第二位切到打者後方
+//   node playtest/match.mjs --names            兩位玩家都取 12 個全形字的暱稱，檢查各端顯示
 
 import * as K from './lib.mjs';
 
 const { sleep, now, check } = K;
-const options = K.readOptions({ spectators: { type: 'string', default: '0' } });
+const options = K.readOptions({ spectators: { type: 'string', default: '0' }, names: { type: 'boolean', default: false } });
+const [hostName, guestName] = options.names ? K.FULL_NAMES : [];
 const { url, out } = options;
 const spectators = Number(options.spectators);
 
@@ -23,19 +25,28 @@ const browser = await K.launch(options);
 await K.run(async () => {
   const host = await browser.open('host');
   const guest = await browser.open('guest');
-  const { room, watchUrl } = await K.createRoom(host, url, { spectate: spectators > 0 });
+  const { room, watchUrl } = await K.createRoom(host, url, { spectate: spectators > 0, name: hostName });
   const watchers = [];
   for (let i = 0; i < spectators; i += 1) {
     const watcher = await browser.open(`觀眾${i + 1}`, { url: watchUrl });
     await watcher.has('還沒開始', 60000);
     watchers.push(watcher);
   }
-  await K.joinRoom(guest, url, room);
+  await K.joinRoom(guest, url, room, { name: guestName });
   const pages = [host, guest, ...watchers];
   for (const page of pages) await K.waitPlaying(page);
   if (watchers[1]) await watchers[1].press('切換到打者後方');
   await sleep(1000);
   for (const page of pages) await page.shot(`start-${page.name}`);
+  // 玩家看到對手的名字與「你」；觀眾看到兩隊的名字
+  const shownNames = (page) => (page === host ? [guestName] : page === guest ? [hostName] : [`紅隊 ${hostName}`, `藍隊 ${guestName}`]);
+  const checkNames = async (stage) => {
+    for (const page of pages) {
+      const text = await page.text();
+      check(shownNames(page).every((name) => text.includes(name)), `${stage} ${page.name} 顯示暱稱 ${shownNames(page).join('、')}`);
+    }
+  };
+  if (options.names) await checkNames('開賽');
 
   let [pitcher, batter] = [host, guest];
   const outcomes = new Set();
@@ -58,7 +69,7 @@ await K.run(async () => {
 
     over = (await host.count('game:over')) > 0;
     const counts = await Promise.all(pages.map(async (page) => (await page.received('count:update')).at(-1)));
-    const boards = over ? [] : await Promise.all(pages.map((page) => K.readBoard(page, page === host ? 'host' : 'guest')));
+    const boards = over ? [] : await Promise.all(pages.map((page) => K.readBoard(page)));
     const same = allSame(results.map(withoutTime)) && allSame(counts.map(withoutTime)) && (over || allSame(boards));
     check(same, `第 ${pitches + 1} 球（${kind}）${results[0].label}，各端一致：${boards[0] ?? '比賽結束'}`);
     if (!same) console.log('       ', JSON.stringify({ results, counts, boards }));
@@ -79,6 +90,18 @@ await K.run(async () => {
   const endings = await Promise.all(pages.map(async (page) => (await page.received('game:over')).at(-1)));
   check(endings[0] && allSame(endings.map((e) => e && withoutTime(e))), `勝負一致：${endings[0] && withoutTime(endings[0])}`);
 
+  if (options.names) await checkNames('結束畫面');
+  // 觀眾的標題字最大：較窄的視窗也要維持一行，才不會推動按鈕
+  if (options.names && watchers.length) {
+    const resize = (width) => watchers[0].cdp('Emulation.setDeviceMetricsOverride', { width, height: options.H, deviceScaleFactor: 1, mobile: false });
+    await resize(800);
+    await sleep(300);
+    const title = await watchers[0].ev(`(() => { const h = document.querySelector('h1'); const r = h.getBoundingClientRect(); return { text: h.textContent, height: r.height, left: r.left, right: r.right }; })()`);
+    check(title.height < 90 && title.left >= 0 && title.right <= 800, `800 寬時觀眾的標題維持一行：${JSON.stringify(title)}`);
+    await watchers[0].shot('end-觀眾-800');
+    await resize(options.W);
+    await sleep(300);
+  }
   for (const page of pages) {
     await page.shot(`end-${page.name}`);
     await K.checkPage(page);

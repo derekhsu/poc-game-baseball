@@ -205,6 +205,30 @@ describe('Cloudflare 本機模擬', { timeout: 60000 }, () => {
     for (const client of [host, guest]) await until(client, 'game:over');
   };
 
+  it('暱稱出現在公開列表與開賽訊息，不寫進揮棒紀錄', async () => {
+    const [host, guest, visitor] = await Promise.all([connect(), connect(), connect()]);
+    host.send('player:set_name', { name: ' 阿\u200b明 ' });
+    for (const client of [host, guest]) client.send('player:loaded');
+    host.send('room:create');
+    const { roomId } = await host.next();
+    host.send('room:set_public', { enabled: true });
+    await host.next();
+    await new Promise((resolve) => { setTimeout(resolve, 300); }); // ROOM_LIST_PUSH_MS 是 100
+    assert.deepEqual(visitor.lists.at(-1).waiting.map((r) => r.name), ['阿明']);
+
+    guest.send('player:set_name', { name: '小華' });
+    guest.send('room:join', { roomId });
+    for (const client of [host, guest]) assert.deepEqual((await client.next()).names, { host: '阿明', guest: '小華' });
+
+    host.send('pitch:throw', PITCH);
+    await until(guest, 'pitch:incoming');
+    guest.send('swing:attempt', { timing: 1, directionX: 0, directionY: 0, power: 0 });
+    await until(guest, 'count:update');
+    const text = await (await fetch(`http://127.0.0.1:${port}/swings`, { headers: { Authorization: `Bearer ${KEY}` } })).text();
+    assert.ok(text.trim() !== '' && !/阿明|小華/.test(text));
+    await closeAll();
+  });
+
   it('打完後對手離開，另一方收到 finished', async () => {
     const { host, guest } = await startMatch();
     await playOut(host, guest);
@@ -233,8 +257,8 @@ describe('Cloudflare 本機模擬', { timeout: 60000 }, () => {
     assert.deepEqual(await guest.next(), { type: 'room:rematch', you: true, opponent: false });
     assert.deepEqual(await host.next(), { type: 'room:rematch', you: false, opponent: true });
     host.send('room:rematch');
-    assert.deepEqual(await host.next(), { type: 'game:ready', role: 'pitcher', seat: 'host' });
-    assert.deepEqual(await guest.next(), { type: 'game:ready', role: 'batter', seat: 'guest' });
+    assert.deepEqual(await host.next(), { type: 'game:ready', role: 'pitcher', seat: 'host', names: { host: null, guest: null } });
+    assert.deepEqual(await guest.next(), { type: 'game:ready', role: 'batter', seat: 'guest', names: { host: null, guest: null } });
     host.send('pitch:throw', PITCH);
     await until(guest, 'pitch:incoming');
     guest.send('pitch:no_swing');

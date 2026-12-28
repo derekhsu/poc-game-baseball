@@ -3,6 +3,8 @@ import { useGameStore } from './store/useGameStore';
 import { createConnection } from './connection';
 import { createResultHold, getHoldTimes } from './resultHold';
 import { createRematch } from './rematch';
+import { greet } from './greeting';
+import { createNickname, readNames } from './nickname';
 import { getBatterSwing } from './components/resultText';
 import { getContactDelay } from './scene/pitchTiming';
 import { loadPlayerModels } from './scene/playerAssets';
@@ -47,6 +49,17 @@ const watching = watchId && createWatching({
 });
 watching?.start();
 
+const nickname = createNickname({ getStorage: () => window.localStorage, getStore: useGameStore.getState, send });
+nickname.load();
+/** 暱稱欄位確定輸入（離開欄位或按 Enter） */
+export const commitNickname = () => nickname.commit();
+
+// 還沒取過名字的人從邀請連結進來：先問名字，按下「加入比賽」才加入
+if (!watching && pendingJoinId && nickname.shouldAsk()) {
+  useGameStore.getState().setInviteRoomId(pendingJoinId);
+  pendingJoinId = null;
+}
+
 /** 觀戰頁面掛載時連線；已經結束的畫面不會重新連線 */
 export function connectToWatch() {
   if (watching.needsConnection()) connect();
@@ -70,10 +83,13 @@ document.addEventListener('visibilitychange', () => {
 });
 
 function handleOpen() {
-  // 載入狀態記在伺服器的連線上，每次重新連線都要再回報
-  if (useGameStore.getState().modelLoad.status === 'ready') send('player:loaded');
-  if (watching) watching.request();
-  else joinFromShareLink();
+  greet({
+    isModelLoaded: useGameStore.getState().modelLoad.status === 'ready',
+    send,
+    nickname,
+    watching,
+    joinFromShareLink,
+  });
 }
 
 // 連上之後才載入完成時回報
@@ -91,7 +107,8 @@ function handleConnectionLost(reason) {
   const store = useGameStore.getState();
   if (reason === 'too_many_messages') store.setLobbyError(reason);
   if (store.gamePhase === 'game_over') rematch.lost();
-  if (!['waiting', 'loading', 'playing'].includes(store.gamePhase)) return;
+  // 正在邀請的小畫面時也要回到首頁說明
+  if (!store.inviteRoomId && !['waiting', 'loading', 'playing'].includes(store.gamePhase)) return;
   returnToLobby();
   store.setConnectionLost(true);
 }
@@ -123,8 +140,20 @@ function cancelResultHold() {
 
 function joinFromShareLink() {
   if (!pendingJoinId) return;
-  requestRoom('room:join', { roomId: pendingJoinId });
+  joinByLink(pendingJoinId);
   pendingJoinId = null;
+}
+
+/** 邀請小畫面按「加入比賽」 */
+export function acceptInvite() {
+  const { inviteRoomId, connectionStatus, isRequestingRoom } = useGameStore.getState();
+  if (!inviteRoomId || connectionStatus !== 'open' || isRequestingRoom) return;
+  nickname.markAsked();
+  joinByLink(inviteRoomId);
+}
+
+function joinByLink(roomId) {
+  requestRoom('room:join', { roomId });
   // 代碼用過就從網址移除，之後重新整理才不會又去加入已結束的房間
   const url = new URL(window.location.href);
   url.searchParams.delete('room');
@@ -142,7 +171,9 @@ window.addEventListener('pageshow', (event) => {
     if (watching.needsConnection()) restartWatching();
     return;
   }
+  const wasInvited = useGameStore.getState().inviteRoomId !== null;
   returnToLobby();
+  if (wasInvited) useGameStore.getState().setConnectionLost(true); // 邀請作廢了，要說明為什麼回到首頁
   connect();
   loadPlayerModels(); // 離開時還沒載入完的話，下載可能已被中斷
 });
@@ -153,6 +184,7 @@ export function send(type, payload = {}) {
 
 /** 送出建立或加入房間。收到回應或斷線之前，大廳的按鈕都停用 */
 export function requestRoom(type, payload) {
+  nickname.commit(); // 還沒確定的名字要先送到
   useGameStore.getState().startRoomRequest();
   send(type, payload);
 }
@@ -192,6 +224,7 @@ function handleServerMessage(msg) {
       store.setRoom(store.roomId, msg.role);
       store.setSeat(msg.seat);
       store.setOpponentLoaded(msg.opponentLoaded);
+      store.setNames(readNames(msg.names));
       store.setGamePhase('loading');
       break;
     case 'game:ready':
@@ -202,6 +235,7 @@ function handleServerMessage(msg) {
       rematch.reset();
       cancelResultHold();
       store.resetMatch();
+      store.setNames(readNames(msg.names)); // 在 resetMatch 之後
       store.setGamePhase('playing');
       break;
     case 'room:public':

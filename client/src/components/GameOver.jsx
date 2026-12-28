@@ -2,6 +2,7 @@
 import { requestRematch } from '../socket';
 import { useGameStore } from '../store/useGameStore';
 import { TEAM_NAMES, getMatchResult, getMyScore, getOpponentScore } from '../store/scoreSelectors';
+import { getOpponentName, getTeamName } from './playerNames';
 import { getRematchView } from './rematchView';
 
 // 勝負文案；鍵為 getMatchResult 的回傳值
@@ -9,8 +10,8 @@ const RESULT_TEXT = { win: '你贏了！🎉', lose: '你輸了 😢', draw: '�
 
 export default function GameOver() {
   const state = useGameStore();
-  const { score, seat, winner, isSpectator } = state;
-  if (isSpectator) return <SpectatorResult score={score} winner={winner} />;
+  const { score, seat, winner, isSpectator, names } = state;
+  if (isSpectator) return <SpectatorResult score={score} winner={winner} names={names} />;
 
   const myScore = getMyScore(score, seat);
   const oppScore = getOpponentScore(score, seat);
@@ -22,7 +23,7 @@ export default function GameOver() {
     <div style={container}>
       <h1 style={{ fontSize: 48, marginBottom: 12 }}>{result}</h1>
       <p style={{ fontSize: 24, color: '#aaa', marginBottom: 28 }}>
-        你 {myScore} — {oppScore} 對手
+        你 {myScore} — {oppScore} <span style={nameText}>{getOpponentName(names, seat)}</span>
       </p>
       {/* 固定高度：說明出現時不推動按鈕 */}
       <p role="status" data-testid="rematch-status" style={status}>{message}</p>
@@ -32,12 +33,17 @@ export default function GameOver() {
   );
 }
 
-function SpectatorResult({ score, winner }) {
+function SpectatorResult({ score, winner, names }) {
   return (
     <div style={container}>
-      <h1 style={{ fontSize: 48, marginBottom: 12 }}>{TEAM_NAMES[winner] ? `${TEAM_NAMES[winner]}獲勝！` : '平局 🤝'}</h1>
+      <h1 style={{ fontSize: 48, marginBottom: 12, whiteSpace: 'nowrap' }}>
+        {TEAM_NAMES[winner] ? (
+          // 有暱稱時前後空一格：「紅隊 阿明 獲勝！」
+          <><span style={winnerText}>{getTeamName(names, winner)}</span>{names[winner] ? ' ' : ''}獲勝！</>
+        ) : '平局 🤝'}
+      </h1>
       <p style={{ fontSize: 24, color: '#aaa', marginBottom: 28 }}>
-        {TEAM_NAMES.host} {score.host} — {score.guest} {TEAM_NAMES.guest}
+        <span style={nameText}>{getTeamName(names, 'host')}</span> {score.host} — {score.guest} <span style={nameText}>{getTeamName(names, 'guest')}</span>
       </p>
       <button onClick={() => { window.location.href = '/'; }} style={btn}>回大廳</button>
     </div>
@@ -45,5 +51,9 @@ function SpectatorResult({ score, winner }) {
 }
 
 const container = { display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100vh', background: '#1a1a2e', color: '#fff', fontFamily: 'sans-serif', gap: 4 };
-const status = { height: 24, lineHeight: '24px', margin: '0 0 12px', fontSize: 16, fontWeight: 'bold', color: '#ffd166' };
+// 很寬的名字（例如表情符號）截斷，不換行
+const nameText = { display: 'inline-block', maxWidth: '40vw', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', verticalAlign: 'bottom' };
+// 標題裡的贏家，留下「獲勝！」與兩側的空間
+const winnerText = { ...nameText, maxWidth: 'calc(100vw - 260px)' };
+const status = { whiteSpace: 'nowrap', height: 24, lineHeight: '24px', margin: '0 0 12px', fontSize: 16, fontWeight: 'bold', color: '#ffd166' };
 const btn = { padding: '14px 32px', fontSize: 18, cursor: 'pointer', borderRadius: 8, border: 'none', background: '#e94560', color: '#fff', fontWeight: 'bold', width: 200 };

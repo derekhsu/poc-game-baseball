@@ -151,8 +151,8 @@ describe('room:join', () => {
 
     handleMessage(guest, { type: 'room:join', roomId: room.id });
 
-    assert.deepEqual(host.sent, [{ type: 'game:ready', role: 'pitcher', seat: 'host' }]);
-    assert.deepEqual(guest.sent, [{ type: 'game:ready', role: 'batter', seat: 'guest' }]);
+    assert.deepEqual(host.sent, [{ type: 'game:ready', role: 'pitcher', seat: 'host', names: { host: null, guest: null } }]);
+    assert.deepEqual(guest.sent, [{ type: 'game:ready', role: 'batter', seat: 'guest', names: { host: null, guest: null } }]);
     assert.equal(room.batter, guest);
     assert.equal(room.state, 'pitcher_turn');
   });
@@ -167,8 +167,8 @@ describe('room:join', () => {
 
     handleMessage(guest, { type: 'room:join', roomId: room.id });
 
-    assert.deepEqual(host.sent, [{ type: 'game:ready', role: 'pitcher', seat: 'seat-from-connection' }]);
-    assert.deepEqual(guest.sent, [{ type: 'game:ready', role: 'batter', seat: guest._seat }]);
+    assert.deepEqual(host.sent, [{ type: 'game:ready', role: 'pitcher', seat: 'seat-from-connection', names: { host: null, guest: null } }]);
+    assert.deepEqual(guest.sent, [{ type: 'game:ready', role: 'batter', seat: guest._seat, names: { host: null, guest: null } }]);
     assert.equal(guest._seat, 'guest');
   });
 
@@ -1084,8 +1084,8 @@ describe('handleDisconnect', () => {
     const next = createFakeWs();
     handleMessage(next, { type: 'room:join', roomId: room.id });
 
-    assert.deepEqual(lastMessage(host), { type: 'game:ready', role: 'pitcher', seat: 'host' });
-    assert.deepEqual(next.sent, [{ type: 'game:ready', role: 'batter', seat: 'guest' }]);
+    assert.deepEqual(lastMessage(host), { type: 'game:ready', role: 'pitcher', seat: 'host', names: { host: null, guest: null } });
+    assert.deepEqual(next.sent, [{ type: 'game:ready', role: 'batter', seat: 'guest', names: { host: null, guest: null } }]);
   });
 });
 
@@ -1127,8 +1127,8 @@ describe('換房', () => {
     handleMessage(mover, { type: 'room:join', roomId: newRoom.id });
 
     assert.deepEqual(oldHost.sent, [{ type: 'opponent:disconnected' }]);
-    assert.deepEqual(mover.sent, [{ type: 'game:ready', role: 'batter', seat: 'guest' }]);
-    assert.deepEqual(newHost.sent, [{ type: 'game:ready', role: 'pitcher', seat: 'host' }]);
+    assert.deepEqual(mover.sent, [{ type: 'game:ready', role: 'batter', seat: 'guest', names: { host: null, guest: null } }]);
+    assert.deepEqual(newHost.sent, [{ type: 'game:ready', role: 'pitcher', seat: 'host', names: { host: null, guest: null } }]);
     assert.equal(getRoom(oldRoom.id), undefined);
     assert.equal(getRoom(newRoom.id), newRoom);
 
@@ -1168,7 +1168,7 @@ describe('換房', () => {
 
     const guest = createFakeWs();
     handleMessage(guest, { type: 'room:join', roomId: room.id });
-    assert.deepEqual(guest.sent, [{ type: 'game:ready', role: 'batter', seat: 'guest' }]);
+    assert.deepEqual(guest.sent, [{ type: 'game:ready', role: 'batter', seat: 'guest', names: { host: null, guest: null } }]);
   });
 });
 
@@ -1212,8 +1212,8 @@ describe('等待雙方載入模型', () => {
   it('有人還沒載入時送 room:loading，投球被忽略', () => {
     const { host, guest, room } = joinWith(true, false);
     assert.equal(room.state, 'loading');
-    assert.deepEqual(lastMessage(host), { type: 'room:loading', role: 'pitcher', seat: 'host', opponentLoaded: false });
-    assert.deepEqual(lastMessage(guest), { type: 'room:loading', role: 'batter', seat: 'guest', opponentLoaded: true });
+    assert.deepEqual(lastMessage(host), { type: 'room:loading', role: 'pitcher', seat: 'host', opponentLoaded: false, names: { host: null, guest: null } });
+    assert.deepEqual(lastMessage(guest), { type: 'room:loading', role: 'batter', seat: 'guest', opponentLoaded: true, names: { host: null, guest: null } });
     clearSent(host, guest);
     throwPitch(room);
     assert.equal(room.state, 'loading');

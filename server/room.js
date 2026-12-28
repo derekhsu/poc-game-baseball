@@ -109,6 +109,12 @@ function getRoomByWs(ws) {
   return rooms.get(ws._roomId);
 }
 
+// 兩個席位目前的暱稱，沒有人或沒取名為 null。名字記在連線上，房間裡不能改，所以不另外複製
+function getNames(room) {
+  const nameOf = (seat) => [room.pitcher, room.batter].find((ws) => ws?._seat === seat)?._name ?? null;
+  return { host: nameOf('host'), guest: nameOf('guest') };
+}
+
 // 加入的一方在第一球前離開：房間留給房主繼續等。呼叫端負責通知與重新公開
 function removeGuest(room) {
   const guest = room.batter;
@@ -154,5 +160,5 @@ function sendTo(ws, type, payload = {}) {
 
 module.exports = {
   createMatchState, removeGuest, createRoom, countRooms, getRooms, clearRooms, getJoinError, joinRoom, getRoom, getRoomByWs, removePlayer,
-  findRoomByWatchId, findRoomByListId, countSpectators, broadcast, sendToSpectators, sendTo,
+  findRoomByWatchId, findRoomByListId, getNames, countSpectators, broadcast, sendToSpectators, sendTo,
 };

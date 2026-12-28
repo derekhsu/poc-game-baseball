@@ -2,6 +2,18 @@
 // 公開房間列表的各列（純函式）。游標在列表內時各列的順序與位置不變，
 // 否則列表更新的瞬間，玩家正要按的位置會換成別間。
 
+import { TEAM_NAMES } from '../store/scoreSelectors.js';
+
+/**
+ * 一列要顯示的文字。有人取名時多一行 title（房主，或比賽雙方分開放，才能各自截斷）；
+ * 都沒有取名時只有原本的 detail。
+ */
+export function getRowLines({ name, names }, detail) {
+  if (name) return { title: [name], detail };
+  if (names?.host || names?.guest) return { title: [names.host ?? TEAM_NAMES.host, names.guest ?? TEAM_NAMES.guest], detail };
+  return { title: null, detail };
+}
+
 /** 伺服器的列表 → 各列，順序相同。每列的 id 是列表代碼或觀戰代碼 */
 export function toRows(rooms) {
   if (!rooms) return [];

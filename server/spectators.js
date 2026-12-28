@@ -4,7 +4,7 @@
 // 否則離線時會刪除房間，載入完成時也會影響開賽。
 const { nanoid } = require('nanoid');
 const { determineWinner } = require('./gameEngine');
-const { countSpectators, findRoomByWatchId, getRoomByWs, sendTo, sendToSpectators } = require('./room');
+const { countSpectators, findRoomByWatchId, getNames, getRoomByWs, sendTo, sendToSpectators } = require('./room');
 
 const WATCH_ID_LENGTH = 12; // 要猜不到，所以比房間代碼長；只放在連結裡，不必手動輸入
 
@@ -14,6 +14,7 @@ function getSnapshot(room) {
   return {
     state: room.state,
     half: room.half,
+    names: getNames(room),
     count: { strikes, balls, outs },
     score,
     winner: room.state === 'game_over' ? determineWinner(score) : null,

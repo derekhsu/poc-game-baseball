@@ -14,6 +14,8 @@ import { PITCH_WINDUP_SEC } from '../client/src/scene/pitchTiming.js';
 import { STRIKE_ZONE } from '../client/src/scene/strikeZone.js';
 
 export const PITCH_TYPES = PITCH_MENU.map((item) => item.type);
+/** 最長的暱稱：12 個全形字 */
+export const FULL_NAMES = ['一二三四五六七八九十甲乙', '壹貳參肆伍陸柒捌玖拾丙丁'];
 
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
@@ -81,6 +83,11 @@ export async function run(main, cleanup) {
 // __frames：每一格 [時間, 空中的球數, 手上的球數, 鏡頭 fov]；__errs：console 的錯誤與警告；__alerts：alert 的文字
 const HOOK = `(() => {
   const now = () => performance.timeOrigin + performance.now();
+  // 同一個 Chrome 的分頁共用 localStorage，暱稱會互相帶入。改用每個分頁各自的 sessionStorage，
+  // 新分頁就等於沒玩過的瀏覽器，同一個分頁再開網址等於第二次進來
+  try {
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: window.sessionStorage });
+  } catch {}
   Object.assign(window, { __recv: [], __sent: [], __socks: [], __errs: [], __alerts: [], __frames: [] });
   window.alert = (text) => __alerts.push(text);
   addEventListener('error', (e) => __errs.push(e.message));
@@ -356,11 +363,23 @@ export const fitsWindow = (page) =>
     return el.scrollWidth <= innerWidth && el.scrollHeight <= innerHeight;
   })()`);
 
+/** 在暱稱欄位輸入（取代原本的內容）。還沒確定，按按鈕離開欄位時才會送出 */
+export async function typeName(page, name) {
+  const point = await page.ev(`(() => {
+    const r = document.querySelector('[data-testid="nickname"]').getBoundingClientRect();
+    return [r.x + r.width / 2, r.y + r.height / 2];
+  })()`);
+  await page.click(...point);
+  await page.ev(`document.querySelector('[data-testid="nickname"]').select()`);
+  await page.cdp('Input.insertText', { text: name });
+}
+
 /** 建立房間，回傳 { room, watchUrl }；spectate 為 true 時開放觀戰，isPublic 為 true 時公開在首頁 */
-export async function createRoom(page, url, { spectate = false, isPublic = false } = {}) {
+export async function createRoom(page, url, { spectate = false, isPublic = false, name } = {}) {
   await page.go(url);
   await page.has('球員模型已載入', 60000);
   await page.has('已連上伺服器');
+  if (name) await typeName(page, name);
   await page.press('建立房間');
   await page.has('房間代碼：');
   const room = (await page.text()).match(/房間代碼：[\s|]*([A-Z0-9_-]{6})/)[1];
@@ -387,7 +406,18 @@ export async function publicRoomPoint(page, row) {
 /** 以真實滑鼠按首頁第 row 列（從 0 起算）的「加入」或「觀戰」。page.press('加入') 會按到「加入房間」 */
 export const joinPublic = async (page, row) => page.click(...(await publicRoomPoint(page, row)));
 
-export const joinRoom = (page, url, room) => page.go(`${url}?room=${encodeURIComponent(room)}`);
+/** 開邀請連結加入。第一次進來會先看到暱稱的小畫面，填上 name（可不給）後按「加入比賽」 */
+export async function joinRoom(page, url, room, { name } = {}) {
+  await page.go(`${url}?room=${encodeURIComponent(room)}`);
+  await page.until(
+    `!!document.querySelector('[data-testid="invite"]') || __recv.some((m) => ['room:loading', 'game:ready', 'room:error'].includes(m[1].type))`,
+    60000,
+  );
+  if (!(await page.exists('invite'))) return;
+  await page.has('已連上伺服器');
+  if (name) await typeName(page, name);
+  await page.press('加入比賽');
+}
 
 /** 等到比賽畫面出現，而且兩位球員都載入 */
 export const waitPlaying = (page) =>
@@ -471,17 +501,16 @@ export async function waitResultDone(page, result) {
   await page.until(`!${BANNER}`);
 }
 
-/** 記分板的文字，換算成紅隊（host）與藍隊（guest），各端才能互相比對 */
-export async function readBoard(page, seat) {
-  const text = await page.ev(
-    `document.getElementById('game-canvas')?.children[1]?.innerText.replace(/\\n+/g, ' ') ?? null`,
-  );
-  return text
-    ?.replace(/角色.*$/, '')
-    .replace(/你 (\d+) 對手 (\d+)/, (_, me, other) =>
-      seat === 'host' ? `紅隊 ${me} 藍隊 ${other}` : `紅隊 ${other} 藍隊 ${me}`,
-    )
-    .trim();
+/** 記分板的文字，比分一律寫成紅隊（host）與藍隊（guest），各端才能互相比對；不含暱稱與角色 */
+export async function readBoard(page) {
+  const text = await page.ev(`(() => {
+    const board = document.querySelector('[data-testid="scoreboard"]');
+    if (!board) return null;
+    const head = [...board.children].filter((c) => !c.dataset.testid).map((c) => c.innerText).filter(Boolean);
+    const score = (team) => board.querySelector('[data-testid="score-' + team + '"]').lastElementChild.textContent;
+    return [...head, '紅隊', score('host'), '藍隊', score('guest')].join(' ');
+  })()`);
+  return text?.replace(/\s+/g, ' ').trim();
 }
 
 /** 每一端都要成立的事：同時最多一顆球、console 乾淨、沒有跳出提示 */

@@ -107,8 +107,8 @@ describe('從列表加入', () => {
     const [{ listId }] = guest.list().waiting;
     assert.ok(listId.length >= 12);
     guest.say('room:join_public', { listId });
-    assert.deepEqual(lastMessage(guest), { type: 'game:ready', role: 'batter', seat: 'guest' });
-    assert.deepEqual(lastMessage(host), { type: 'game:ready', role: 'pitcher', seat: 'host' });
+    assert.deepEqual(lastMessage(guest), { type: 'game:ready', role: 'batter', seat: 'guest', names: { host: null, guest: null } });
+    assert.deepEqual(lastMessage(host), { type: 'game:ready', role: 'pitcher', seat: 'host', names: { host: null, guest: null } });
     assert.ok(!JSON.stringify(guest.sent).includes(roomId));
   });
 
@@ -180,7 +180,7 @@ describe('列表的內容', () => {
     const visitor = env.join();
     const { waiting, playing } = visitor.list();
     assert.deepEqual(waiting.map((r) => r.waitedSec), [65, 5]);
-    assert.deepEqual(waiting.map((r) => Object.keys(r).sort()), [['listId', 'waitedSec'], ['listId', 'waitedSec']]);
+    assert.deepEqual(waiting.map((r) => Object.keys(r).sort()), [['listId', 'name', 'waitedSec'], ['listId', 'name', 'waitedSec']]);
     assert.deepEqual(playing, []);
     const text = JSON.stringify(visitor.sent);
     for (const secret of [a.roomId, b.roomId, a.watchId]) assert.ok(!text.includes(secret));
@@ -191,13 +191,13 @@ describe('列表的內容', () => {
     const guest = env.join({ isLoaded: false });
     guest.say('room:join', { roomId });
     const visitor = env.join();
-    assert.deepEqual(visitor.list(), { type: 'room:list', waiting: [], playing: [{ watchId, watching: 0 }] });
+    assert.deepEqual(visitor.list(), { type: 'room:list', waiting: [], playing: [{ watchId, watching: 0, names: { host: null, guest: null } }] });
     guest.say('player:loaded');
     const watcher = env.join();
     watcher.say('room:spectate', { watchId });
     assert.equal(lastMessage(watcher).state, 'pitcher_turn');
     push();
-    assert.deepEqual(visitor.list().playing, [{ watchId, watching: 1 }]);
+    assert.deepEqual(visitor.list().playing, [{ watchId, watching: 1, names: { host: null, guest: null } }]);
     const before = visitor.lists().length;
     playHalf(room);
     push();

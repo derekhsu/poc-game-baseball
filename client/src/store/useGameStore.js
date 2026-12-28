@@ -22,6 +22,9 @@ export const useGameStore = create((set) => ({
   rematchPending: false, // 已送出、還沒回應
   rematchUnavailable: null, // 'disconnected' | 'no_response' | null，不能再來一局的原因
   publicRooms: null,    // 首頁的公開房間 { waiting, playing, receivedAt }，receivedAt 為收到時的 performance.now()；null 表示還沒收到。與單場比賽無關
+  nickname: '',         // 暱稱輸入欄位的內容，確定輸入前可能還沒整理過；與單場比賽無關
+  inviteRoomId: null,   // 從邀請連結進來、正在問暱稱的房間代碼；加入有回應或離開大廳流程時清掉
+  names: { host: null, guest: null }, // 這一場兩個席位的暱稱，沒有取名為 null
   gameState: 'pitcher_turn', // 'pitcher_turn' | 'ball_in_flight'
   count: { strikes: 0, balls: 0, outs: 0 },
   score: { host: 0, guest: 0 }, // 以席位為鍵；「你 / 對手」的對應見 scoreSelectors.js
@@ -43,7 +46,10 @@ export const useGameStore = create((set) => ({
   setLobbyError: (error) => set({ lobbyError: error }),
   startRoomRequest: () => set({ isRequestingRoom: true, lobbyError: null, connectionLost: false }),
   // 有回應了：失敗時傳入錯誤代碼；進入房間時不傳，連同舊的說明一起清掉
-  endRoomRequest: (error = null) => set({ isRequestingRoom: false, lobbyError: error }),
+  endRoomRequest: (error = null) => set({ isRequestingRoom: false, inviteRoomId: null, lobbyError: error }),
+  setNickname: (nickname) => set({ nickname }),
+  setInviteRoomId: (inviteRoomId) => set({ inviteRoomId }),
+  setNames: (names) => set({ names }),
   setModelLoad: (modelLoad) => set({ modelLoad }),
   setOpponentLoaded: (loaded) => set({ opponentLoaded: loaded }),
   setConnectionLost: (lost) => set({ connectionLost: lost }),
@@ -79,6 +85,8 @@ export const useGameStore = create((set) => ({
     connectionLost: false,
     lobbyError: null,
     isRequestingRoom: false,
+    inviteRoomId: null,
+    names: { host: null, guest: null },
     gameState: 'pitcher_turn',
     count: { strikes: 0, balls: 0, outs: 0 },
     score: { host: 0, guest: 0 },

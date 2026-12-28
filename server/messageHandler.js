@@ -1,6 +1,7 @@
 // server/messageHandler.js
-const { createMatchState, removeGuest, createRoom, countRooms, getJoinError, joinRoom, findRoomByListId, getRoomByWs, removePlayer, broadcast, sendToSpectators, sendTo } = require('./room');
+const { createMatchState, removeGuest, createRoom, countRooms, getJoinError, joinRoom, findRoomByListId, getRoomByWs, removePlayer, getNames, broadcast, sendToSpectators, sendTo } = require('./room');
 const { announceStart, setSpectating, spectate, stopWatching, endSpectating } = require('./spectators');
+const { setIdentity } = require('./nickname');
 const { setPublic, relist } = require('./publicRooms');
 const { isValidPitch, resolveAtBat, applyResult, determineWinner } = require('./gameEngine');
 
@@ -38,6 +39,10 @@ function handleMessage(ws, msg) {
       if (room?.state === 'loading') startWhenLoaded(room);
       break;
     }
+    case 'player:set_name':
+      // 只能在首頁改：名字在整場比賽中不變，列表上的房主名字也不會變
+      if (!getRoomByWs(ws) && !ws._watching) setIdentity(ws, msg.name);
+      break;
     case 'room:create': {
       // 離開時會刪除的房間不佔名額；第一球前的 guest 離開，房間會留下
       const current = getRoomByWs(ws);
@@ -136,8 +141,9 @@ function startWhenLoaded(room) {
   const { pitcher, batter } = room;
   const isReady = Boolean(pitcher._isLoaded && batter._isLoaded);
   if (isReady) room.state = 'pitcher_turn';
+  const names = getNames(room);
   for (const [ws, role] of [[pitcher, 'pitcher'], [batter, 'batter']]) {
-    const player = { role, seat: ws._seat };
+    const player = { role, seat: ws._seat, names };
     if (isReady) sendTo(ws, 'game:ready', player);
     else {
       const opponent = ws === pitcher ? batter : pitcher;

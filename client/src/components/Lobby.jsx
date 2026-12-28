@@ -5,13 +5,15 @@ import { useGameStore } from '../store/useGameStore';
 import { loadPlayerModels } from '../scene/playerAssets';
 import { getErrorText } from './errorText';
 import ConnectionStatus from './ConnectionStatus';
+import Invite from './Invite';
+import NicknameField from './NicknameField';
 import ModelLoadStatus from './ModelLoadStatus';
 import PublicControl from './PublicControl';
 import PublicRoomList from './PublicRoomList';
 import SpectatingControl from './SpectatingControl';
 
 export default function Lobby() {
-  const { roomId, gamePhase, connectionStatus, connectionLost, lobbyError, isRequestingRoom, opponentLeft } = useGameStore();
+  const { roomId, gamePhase, connectionStatus, connectionLost, lobbyError, isRequestingRoom, opponentLeft, inviteRoomId } = useGameStore();
   const [joinId, setJoinId] = useState('');
   const [isCopied, setIsCopied] = useState(false);
   const shareUrl = roomId ? `${window.location.origin}?room=${roomId}` : '';
@@ -36,6 +38,8 @@ export default function Lobby() {
     navigator.clipboard.writeText(shareUrl);
     setIsCopied(true); // 不用 alert：提示視窗會停住整個頁面，太久沒關就無法回覆心跳，房間會消失
   };
+
+  if (inviteRoomId) return <Invite />;
 
   if (gamePhase === 'waiting') {
     return (
@@ -68,6 +72,7 @@ export default function Lobby() {
       <ConnectionStatus />
       <div style={{ ...styles.columns, gap: 40 }}>
         <div style={styles.actions}>
+          <NicknameField disabled={isRequestingRoom} />
           <button onClick={handleCreate} disabled={!canCreate} style={getBtnStyle(canCreate)}>建立房間（擔任投手）</button>
           <div style={styles.divider} />
           <input

@@ -1,8 +1,8 @@
 // client/src/components/PublicRoomList.jsx
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { requestRoom } from '../socket';
 import { useGameStore } from '../store/useGameStore';
-import { hasNewRows, holdRows, toRows } from './roomRows';
+import { getRowLines, hasNewRows, holdRows, toRows } from './roomRows';
 import { getWaitedText } from './waitedText';
 
 const TICK_MS = 10000; // 等待時間只顯示到分鐘
@@ -62,7 +62,7 @@ export default function PublicRoomList() {
             const isDisabled = Boolean(row.isGone || isRequesting); // 等加入的回應時去觀戰，會離開剛進去的房間
             return (
               <li key={row.id} style={{ ...rowStyle, ...(row.isGone && { color: '#888' }) }}>
-                <span>{getText(row)}</span>
+                <RowText {...getRowLines(row, getText(row))} />
                 <button type="button" disabled={isDisabled} onClick={() => handleClick(row)} style={getBtnStyle(row, isDisabled)}>
                   {row.listId ? '加入' : '觀戰'}
                 </button>
@@ -75,8 +75,29 @@ export default function PublicRoomList() {
   );
 }
 
+// 有暱稱時分兩行，合起來仍比按鈕矮，列高不變；放不下的名字各自以「…」截斷
+function RowText({ title, detail }) {
+  if (!title) return <span>{detail}</span>;
+  return (
+    <div style={{ flex: 1, minWidth: 0, lineHeight: '14px' }}>
+      <div style={titleLine}>
+        {title.map((name, index) => (
+          <Fragment key={index}>
+            {index > 0 && <span style={{ color: '#aaa' }}>對</span>}
+            <span style={ellipsis}>{name}</span>
+          </Fragment>
+        ))}
+      </div>
+      <div style={{ fontSize: 12, color: '#aaa', whiteSpace: 'nowrap' }}>{detail}</div>
+    </div>
+  );
+}
+
+const titleLine = { display: 'flex', gap: 6, fontSize: 12, fontWeight: 'bold' };
+const ellipsis = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
+
 // 高度固定：列表更新時，旁邊的按鈕不會移位
-const panel = { display: 'flex', flexDirection: 'column', gap: 10, width: 320, maxWidth: '90vw', height: 240, padding: 16, border: '1px solid #ffffff33', borderRadius: 8 };
+const panel = { display: 'flex', flexDirection: 'column', gap: 10, width: 440, maxWidth: '90vw', height: 240, padding: 16, border: '1px solid #ffffff33', borderRadius: 8 };
 const header = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', whiteSpace: 'nowrap' };
 const note = { fontSize: 14, color: '#aaa', lineHeight: 1.6 };
 const list = { listStyle: 'none', overflowY: 'auto', minHeight: 0, colorScheme: 'dark' }; // 很長時只在這個區塊內捲動

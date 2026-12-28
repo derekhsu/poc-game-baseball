@@ -1,13 +1,15 @@
 // client/src/components/ScoreBoard.jsx
 import { useGameStore } from '../store/useGameStore';
-import { TEAM_NAMES, getMyScore, getOpponentScore } from '../store/scoreSelectors';
+import { getMyScore, getOpponentScore, getOpponentSeat } from '../store/scoreSelectors';
+import { getOpponentName, getTeamName } from './playerNames';
 
 export default function ScoreBoard() {
-  const { count, score, inningHalf, role, seat, isSpectator } = useGameStore();
+  const { count, score, inningHalf, role, seat, isSpectator, names } = useGameStore();
+  const opponentSeat = getOpponentSeat(seat);
   const halfLabel = inningHalf === 'top' ? '▲' : '▼';
 
   return (
-    <div style={board}>
+    <div data-testid="scoreboard" style={board}>
       <Cell label="局" value={halfLabel + ' 1'} />
       <Divider />
       <Cell label="OUT" value={'●'.repeat(count.outs) + '○'.repeat(Math.max(0, 2 - count.outs))} />
@@ -17,25 +19,27 @@ export default function ScoreBoard() {
       {/* 比分以席位為鍵，換局後兩欄的數值不對調。觀戰者沒有席位，以隊伍稱呼 */}
       {isSpectator ? (
         <>
-          <Cell label={TEAM_NAMES.host} value={score.host} />
-          <Cell label={TEAM_NAMES.guest} value={score.guest} />
+          {['host', 'guest'].map((team) => (
+            <Cell key={team} testId={`score-${team}`} label={getTeamName(names, team)} value={score[team]} nameWidth={names[team] && 168} />
+          ))}
         </>
       ) : (
         <>
-          <Cell label="你" value={getMyScore(score, seat)} />
-          <Cell label="對手" value={getOpponentScore(score, seat)} />
+          <Cell testId={`score-${seat}`} label="你" value={getMyScore(score, seat)} />
+          <Cell testId={`score-${opponentSeat}`} label={getOpponentName(names, seat)} value={getOpponentScore(score, seat)} nameWidth={names[opponentSeat] && 144} />
           <Divider />
-          <Cell label="角色" value={role === 'pitcher' ? '🎯' : '🏏'} highlight />
+          <Cell testId="role" label="角色" value={role === 'pitcher' ? '🎯' : '🏏'} highlight />
         </>
       )}
     </div>
   );
 }
 
-function Cell({ label, value, highlight }) {
+// nameWidth：標籤是暱稱時給固定寬度，放不下以「…」截斷，記分板的寬度才不會跟著名字跳動
+function Cell({ testId, label, value, highlight, nameWidth }) {
   return (
-    <div style={cellStyle}>
-      <span style={labelStyle}>{label}</span>
+    <div data-testid={testId} style={nameWidth ? { ...cellStyle, width: nameWidth } : cellStyle}>
+      <span style={nameWidth ? nameStyle : labelStyle}>{label}</span>
       <span style={{ ...valueStyle, color: highlight ? '#e94560' : '#fff' }}>{value}</span>
     </div>
   );
@@ -45,7 +49,9 @@ function Divider() {
   return <div style={{ width: 1, height: 40, background: '#ffffff22', margin: '0 4px' }} />;
 }
 
-const board = { position: 'absolute', top: 16, left: '50%', transform: 'translateX(-50%)', display: 'flex', gap: 12, alignItems: 'center', background: '#000000cc', borderRadius: 10, padding: '8px 18px', color: '#fff', fontFamily: 'monospace', zIndex: 10, whiteSpace: 'nowrap' };
+const board = { position: 'absolute', top: 16, left: '50%', transform: 'translateX(-50%)', display: 'flex', gap: 12, alignItems: 'center', background: '#000000cc', borderRadius: 10, padding: '8px 18px', color: '#fff', fontFamily: 'monospace', zIndex: 10, whiteSpace: 'nowrap', width: 'max-content' };
 const cellStyle = { display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: 32 };
 const labelStyle = { fontSize: 10, color: '#999', textTransform: 'uppercase', letterSpacing: 1 };
+// 暱稱照原樣顯示，不可套用 labelStyle 的轉大寫
+const nameStyle = { fontSize: 11, color: '#ccc', fontFamily: 'sans-serif', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' };
 const valueStyle = { fontSize: 18, fontWeight: 'bold', lineHeight: 1.4 };

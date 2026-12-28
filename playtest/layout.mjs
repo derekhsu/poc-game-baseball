@@ -2,11 +2,13 @@
 // 版面檢查：各階段的面板、人數、大字與記分板不可互相遮住，也不可超出視窗。
 //   node playtest/layout.mjs --size 1024x600
 //   node playtest/layout.mjs --size 1440x900
+//   node playtest/layout.mjs --names            兩位玩家都取 12 個全形字的暱稱
 
 import * as K from './lib.mjs';
 
 const { sleep, now, check } = K;
-const options = K.readOptions();
+const options = K.readOptions({ names: { type: 'boolean', default: false } });
+const [hostName, guestName] = options.names ? K.FULL_NAMES : [];
 const { url, W, H } = options;
 
 // 各元件與好球框在畫面上的範圍 [左, 上, 右, 下]，沒有顯示的為 null。球場鏡頭中看不到好球框，不檢查
@@ -58,7 +60,7 @@ const browser = await K.launch(options);
 await K.run(async () => {
   const host = await browser.open('投手');
   const guest = await browser.open('打者');
-  const { room, watchUrl } = await K.createRoom(host, url, { spectate: true, isPublic: true });
+  const { room, watchUrl } = await K.createRoom(host, url, { spectate: true, isPublic: true, name: hostName });
   check(await K.fitsWindow(host), `${W}x${H} 等待畫面沒有超出視窗`);
   await host.shot(`${W}-waiting`);
 
@@ -68,7 +70,7 @@ await K.run(async () => {
     await watcher.has('還沒開始', 60000);
     watchers.push(watcher);
   }
-  await K.joinRoom(guest, url, room);
+  await K.joinRoom(guest, url, room, { name: guestName });
   const pages = [host, guest, ...watchers];
   for (const page of pages) await K.waitPlaying(page);
   await watchers[1].press('切換到打者後方');

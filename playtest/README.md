@@ -16,7 +16,9 @@ cd cloudflare && npm run dev     # http://localhost:8293，最接近線上版，
 |---|---|---|
 | `node playtest/match.mjs` | 兩位玩家打完一場：逐球比對結果、計數與記分板，每球回應一次，最多一顆球 | 約 2 分半 |
 | `node playtest/match.mjs --spectators 2` | 同上，加兩位觀眾，並檢查不洩漏代碼 | 約 2 分半 |
-| `node playtest/layout.mjs --size 1024x600` | 面板、大字、人數、記分板與好球框有沒有互相遮住 | 約 40 秒 |
+| `node playtest/match.mjs --names` | 兩位玩家取 12 個全形字的暱稱打完一場，檢查各端與結束畫面（可加 `--spectators 2`） | 約 2 分半 |
+| `node playtest/names.mjs` | 暱稱欄位、邀請連結的小畫面、記分板、房間列表、同名與看不見的字元。測試對象不可有其他公開房間 | 約 40 秒 |
+| `node playtest/layout.mjs --size 1024x600` | 面板、大字、人數、記分板與好球框有沒有互相遮住（`--names` 用最長的暱稱） | 約 40 秒 |
 | `node playtest/rooms.mjs` | 首頁的公開房間、更新時不會按到別間、房主在背景時的標題提醒；`--part basic`、`update`、`title` 可分開跑。測試對象不可有其他公開房間 | 約 1 分半 |
 | `node playtest/rematch.mjs` | 第一球前對手離開時房主回到等待、再來一局、打完後對手離開；`--part keep`、`ends` 可分開跑，`--proxy` 指定代理連接埠（預設 8297）。測試對象不可有其他公開房間 | 約 1 分 40 秒 |
 | `node playtest/disconnect.mjs` | 對手關分頁、頁面凍結、斷網時，多久知道 | 約 1 分 15 秒 |
@@ -54,6 +56,8 @@ await K.run(async () => {
   K.check((await host.received('hit:result'))[0].swung, '有揮到');
 }, browser.close);
 ```
+
+每個分頁的 `localStorage` 改用自己的 `sessionStorage`，所以新分頁等於沒玩過的瀏覽器，開邀請連結會先看到暱稱小畫面（`K.joinRoom` 會處理，`{ name }` 可指定暱稱）。
 
 常用的查詢：
 
