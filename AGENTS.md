@@ -66,6 +66,9 @@ client/                 Vite + React 19（ESM）
   public/_headers       Cloudflare 靜態檔的快取標頭
   public/models/        執行時載入的 Mixamo FBX 動畫（不進版控，取得方式見 README.md）
 assets/                 FBX 原始檔（public/models 的來源，未被程式引用，不進版控）
+playtest/               實機測試腳本（無頭 Chrome 加真實滑鼠事件，不需安裝套件），用法與量測限制見其中的 README.md
+.claude/agents/         Claude Code 的專案 agent：playtester（只測不改）、game-dev（實作，不 commit）
+.claude/skills/         swing-data（下載並分析真人揮棒紀錄）、deploy-online（部署線上版，只能由使用者以 /deploy-online 執行）
 docs/pm/                PRD、ADR、使用者故事等產品文件
 docs/deployment.md      部署到 Cloudflare 的步驟
 docs/plans/             實作計畫
@@ -90,14 +93,17 @@ cd client && npm test           # node:test，只測不依賴 DOM 的純函式
 # 線上版（Cloudflare），先在 client/ 與 cloudflare/ 各執行一次 npm install；不需要登入
 cd cloudflare && npm run dev    # 本機模擬環境 http://localhost:8293，會先檢查動畫檔並建置網頁
 cd cloudflare && npm test       # 以模擬環境執行端對端測試，也會重新建置 client/dist
+
+# 實機測試：先在另一個終端機執行 cloudflare/ 的 npm run dev（其他腳本見 playtest/README.md）
+node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 2 分半
 ```
 
-- 部署步驟見 `docs/deployment.md`。**不可自行登入、部署或建立線上資源**，由使用者執行。
+- 部署步驟見 `docs/deployment.md`。**不可自行登入、部署或建立線上資源**，要由使用者執行，或由使用者以 `/deploy-online` 明確要求。
 
 - 用戶端的伺服器位址來自 `VITE_WS_URL`。`client/.env.development` 只在 `npm run dev` 時生效；`npm run build` 沒有設定時連到同一個網址的 `/ws`（https 用 wss）。
 - VS Code 的 `🎮 Baseball 1v1 (Server + Client)` compound 設定可同時啟動兩者。
 - **伺服器有自動化測試**（`node:test` + `node:assert/strict`，需要 Node.js `>=22.12.0`）。修改 `server/` 後執行 `cd server && npm run test:coverage`；line / branch / function 的 80% 門檻比對的是報表最後一列「all files」的合計值，不是逐檔比對，個別檔案是否達標要看報表中該檔案那一列。`server/index.js` 只在端對端測試的子行程中執行，子行程以 SIGTERM 正常結束時才會計入覆蓋率。
-- **用戶端只有純函式的自動化測試**（`client/test/`）。畫面與互動仍要用 `cd client && npm run build` 加上實際開兩個瀏覽器視窗對戰來驗證；兩個視窗要並排，切到背景的分頁會停止更新畫面。
+- **用戶端只有純函式的自動化測試**（`client/test/`）。畫面與互動用 `playtest/` 的腳本驗證；手感與難度仍要真人開兩個瀏覽器視窗對戰，兩個視窗要並排，切到背景的分頁會停止更新畫面。改了按鈕文字、`data-testid`、球的大小或操作步驟時，`playtest/lib.mjs` 要一起改。
 - 目前**沒有 lint 指令**（`client/.oxlintrc.json` 存在，但 oxlint 未列入相依套件）。
 
 ## 架構重點
@@ -206,6 +212,7 @@ cd cloudflare && npm test       # 以模擬環境執行端對端測試，也會�
 - `server/` 用 CommonJS（`require`），`client/` 與 `cloudflare/` 用 ESM，不要混用。
 - 遊戲規則放在 `gameEngine.js` 並維持純函式（不碰 ws、不改傳入的物件）；修改時同步更新 `server/test/gameEngine.test.js`。
 - 互動邏輯寫成 hook（`usePitching` / `useBatting`），元件只負責畫面；3D 物件放 `scene/`，HTML 疊加層放 `components/`。
+- 專案 agent 可以由主對話指派，也可以自己開一個分頁：`claude --agent playtester --effort medium`（`game-dev` 相同）。開成分頁時要加 `--effort`，個人設定中該模型的 effort 會蓋過 agent 檔案裡的值。
 - 以 Conductor track 進行的工作依 `conductor/workflow.md` 執行（先寫測試、逐項任務 commit）；變更技術棧前先更新 `conductor/tech-stack.md`。
 - commit 標題用 Conventional Commits 的英文 type，說明用繁體中文，例如 `fix(client): 判定結束後重設投球面板`。
 - 範圍以 `docs/pm/2025-08-19-prd.md` 為準：帳號、配對、AI 對手、行動裝置最佳化都不在 MVP 內。觀戰是後來加入的，見 PRD 第 3 節。

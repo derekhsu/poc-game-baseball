@@ -10,3 +10,7 @@ conductor/.conductor_session_log
 cloudflare/node_modules/
 cloudflare/.wrangler/
 cloudflare/.dev.vars
+
+# Claude Code 的個人設定（.claude/ 其餘的檔案進版控）
+.claude/settings.local.json
+.claude/agent-memory-local/
