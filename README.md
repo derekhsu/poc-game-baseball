@@ -44,6 +44,8 @@ cd client && npm test
 
 以上測試不需要動畫檔。`cloudflare/` 的測試會建置網頁，所以需要。
 
+用瀏覽器實際打完一場的自動測試見 [playtest/README.md](playtest/README.md)。
+
 ## 文件
 
 - [AGENTS.md](AGENTS.md)：架構、訊息格式與注意事項
