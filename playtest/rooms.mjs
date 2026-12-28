@@ -302,7 +302,12 @@ async function testTitle(browser) {
   const shown = await waitTitle(true);
   guest.close();
   check(shown && (await waitTitle(false)), '還在背景時對手離開，標題恢復');
+  guest = await joinByCode(room); // 房主回到等待，房間還在
+  check(await waitTitle(true), '回到等待後又有人加入，標題仍會提醒');
   await uncover();
+  check(await waitTitle(false), '回到前景，標題恢復');
+  guest.close();
+  await host.has('對手離開了，繼續等待');
   await checkConsole(host);
 }
 

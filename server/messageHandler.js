@@ -1,7 +1,7 @@
 // server/messageHandler.js
-const { createRoom, countRooms, getJoinError, joinRoom, findRoomByListId, getRoomByWs, removePlayer, broadcast, sendToSpectators, sendTo } = require('./room');
+const { createMatchState, removeGuest, createRoom, countRooms, getJoinError, joinRoom, findRoomByListId, getRoomByWs, removePlayer, broadcast, sendToSpectators, sendTo } = require('./room');
 const { announceStart, setSpectating, spectate, stopWatching, endSpectating } = require('./spectators');
-const { setPublic } = require('./publicRooms');
+const { setPublic, relist } = require('./publicRooms');
 const { isValidPitch, resolveAtBat, applyResult, determineWinner } = require('./gameEngine');
 
 // 由 gameServer.js 在啟動時設定；單元測試不設定就沒有上限，也不記錄
@@ -39,8 +39,9 @@ function handleMessage(ws, msg) {
       break;
     }
     case 'room:create': {
-      // 自己原本的房間會先刪除，不佔名額
-      if (countRooms() - (getRoomByWs(ws) ? 1 : 0) >= maxRooms) {
+      // 離開時會刪除的房間不佔名額；第一球前的 guest 離開，房間會留下
+      const current = getRoomByWs(ws);
+      if (countRooms() - (current && !keepsRoom(current, ws) ? 1 : 0) >= maxRooms) {
         sendTo(ws, 'room:error', { error: 'room_limit' });
         return;
       }
@@ -80,6 +81,9 @@ function handleMessage(ws, msg) {
     case 'room:spectate':
       spectate(ws, msg.watchId, spectatorLimits);
       break;
+    case 'room:rematch':
+      requestRematch(ws);
+      break;
     case 'pitch:throw': {
       const room = getRoomByWs(ws);
       if (!room || room.pitcher !== ws || room.state !== 'pitcher_turn') return;
@@ -87,6 +91,7 @@ function handleMessage(ws, msg) {
       if (!isValidPitch(msg)) return;
       room.currentPitch = { type: msg.pitchType, targetX: msg.targetX, targetY: msg.targetY, speed: msg.speed };
       room.state = 'ball_in_flight';
+      room.hasPitched = true;
       const incoming = { pitchType: msg.pitchType, targetX: msg.targetX, targetY: msg.targetY, speed: msg.speed };
       sendTo(room.batter, 'pitch:incoming', incoming);
       sendTo(room.pitcher, 'pitch:confirmed', {});
@@ -199,6 +204,44 @@ function handleInningOver(room) {
   }
 }
 
+/** 打完後某一方想再打一場；兩人都按了才重新開始 */
+function requestRematch(ws) {
+  const room = getRoomByWs(ws);
+  if (!room || room.state !== 'game_over') return;
+  const isNew = !room.rematch.has(ws._seat);
+  room.rematch.add(ws._seat);
+  if (room.rematch.size === 2) {
+    restartMatch(room);
+    return;
+  }
+  // 一定回覆送出的人，用戶端才分得出伺服器認不認得這個訊息
+  sendTo(ws, 'room:rematch', { you: true, opponent: false });
+  if (isNew) sendTo(ws === room.pitcher ? room.batter : room.pitcher, 'room:rematch', { you: false, opponent: true });
+}
+
+// 同一個房間從頭開始：房主先投，換一個 matchId，揮棒紀錄才不會混在一起
+function restartMatch(room) {
+  const { pitcher, batter } = room; // 下半局交換過，打完時投手是 guest
+  const [host, guest] = pitcher._seat === 'host' ? [pitcher, batter] : [batter, pitcher];
+  Object.assign(room, createMatchState(), { pitcher: host, batter: guest, state: 'loading', matchId: crypto.randomUUID() });
+  host._role = 'pitcher';
+  guest._role = 'batter';
+  startWhenLoaded(room);
+}
+
+// 這一場還沒投球時，加入的一方離開不影響房間
+const keepsRoom = (room, ws) => ws._seat === 'guest' && !room.hasPitched;
+
+// 房主回到等待畫面；代碼、公開與觀戰的設定都保留
+function returnToWaiting(room) {
+  removeGuest(room);
+  relist(room);
+  // 順序不可顛倒：用戶端收到 room:waiting 時會清掉上一場的狀態，包含公開與觀戰
+  sendTo(room.pitcher, 'room:waiting', { role: 'pitcher', seat: 'host' });
+  sendTo(room.pitcher, 'room:public', { enabled: room.isPublic });
+  announceStart(room);
+}
+
 /**
  * 離開目前的房間並通知另一方與觀戰者；觀戰者則只是停止觀戰。不在任何房間時不做事。斷線與換房共用。
  * @param {object} ws 離開的連線
@@ -206,11 +249,18 @@ function handleInningOver(room) {
  */
 function leaveRoom(ws) {
   stopWatching(ws);
+  const current = getRoomByWs(ws);
+  if (current && keepsRoom(current, ws)) {
+    returnToWaiting(current);
+    return;
+  }
   const room = removePlayer(ws);
   if (!room) return;
+  const finished = room.state === 'game_over';
   const other = room.pitcher || room.batter;
-  if (other) sendTo(other, 'opponent:disconnected', {});
-  endSpectating(room, room.state === 'game_over' ? 'finished' : 'player_left');
+  // finished：打完後離開，另一方留在結果畫面。舊網頁不看這個欄位，照舊回首頁
+  if (other) sendTo(other, 'opponent:disconnected', finished ? { finished } : {});
+  endSpectating(room, finished ? 'finished' : 'player_left');
 }
 
 function handleDisconnect(ws) {

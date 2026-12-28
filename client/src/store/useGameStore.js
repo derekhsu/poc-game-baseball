@@ -17,6 +17,10 @@ export const useGameStore = create((set) => ({
   watchStatus: 'entering', // 觀戰頁面的狀態或結束的原因，見 watchText.js
   spectating: null,     // 玩家才有：{ enabled, watching, watchId }，這場是否開放觀戰與人數；watchId 只有房主有
   isPublic: false,      // 等待對手時，自己的房間是否公開在首頁；以伺服器的回應為準
+  opponentLeft: false,  // 對手離開但自己留在原畫面：房主回到等待，或打完後停在結果畫面
+  rematch: { you: false, opponent: false }, // 打完後誰按了「再來一局」，以伺服器的回應為準
+  rematchPending: false, // 已送出、還沒回應
+  rematchUnavailable: null, // 'disconnected' | 'no_response' | null，不能再來一局的原因
   publicRooms: null,    // 首頁的公開房間 { waiting, playing, receivedAt }，receivedAt 為收到時的 performance.now()；null 表示還沒收到。與單場比賽無關
   gameState: 'pitcher_turn', // 'pitcher_turn' | 'ball_in_flight'
   count: { strikes: 0, balls: 0, outs: 0 },
@@ -51,6 +55,11 @@ export const useGameStore = create((set) => ({
   setSpectating: (spectating) => set({ spectating }),
   setIsPublic: (isPublic) => set({ isPublic }),
   setPublicRooms: (publicRooms) => set({ publicRooms }),
+  setOpponentLeft: (opponentLeft) => set({ opponentLeft }),
+  // 只通知對手按了（you 為 false）時，自己送出的請求仍在等回覆
+  setRematch: (rematch) => set(rematch.you ? { rematch, rematchPending: false, rematchUnavailable: null } : { rematch }),
+  setRematchPending: (rematchPending) => set({ rematchPending }),
+  setRematchUnavailable: (reason) => set({ rematchUnavailable: reason, rematchPending: false }),
   setGameState: (state) => set({ gameState: state }),
   setCount: (count) => set({ count }),
   setScore: (score) => set({ score }),
@@ -82,6 +91,10 @@ export const useGameStore = create((set) => ({
     swingStartedAt: null,
     incomingPitch: null,
     isPublic: false,
+    opponentLeft: false,
+    rematch: { you: false, opponent: false },
+    rematchPending: false,
+    rematchUnavailable: null,
     spectating: null, // 開放觀戰時，伺服器會在 game:ready 之後再送一次
   }),
 }));

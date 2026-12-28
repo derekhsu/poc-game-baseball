@@ -17,7 +17,7 @@ const { values: options } = parseArgs({
 });
 const STRIKE = { type: 'pitch:throw', pitchType: 'fastball', targetX: 0, targetY: 0, speed: 0.5 };
 const SWING = { type: 'swing:attempt', timing: 1, directionX: 0, directionY: 0, power: 1 };
-const PLAYER_ONLY = ['game:ready', 'room:loading', 'opponent:disconnected', 'room:spectating', 'room:created', 'pitch:confirmed'];
+const PLAYER_ONLY = ['game:ready', 'room:loading', 'opponent:disconnected', 'room:waiting', 'room:rematch', 'room:spectating', 'room:created', 'pitch:confirmed'];
 
 const clients = [];
 async function connect(name) {
@@ -191,9 +191,17 @@ async function testEnds() {
     room = await openRoom();
     const guest = await startMatch(room);
     watcher = await watch(room.watchId);
+    await throwPitch(room.host, guest); // 第一球前對手離開時房間會保留，見下一段
     (leaver === '房主' ? room.host : guest).close();
-    await endedBecause(watcher, 'player_left', `比賽中${leaver}離開`);
+    await endedBecause(watcher, 'player_left', `投球後${leaver}離開`);
   }
+  room = await openRoom();
+  const early = await startMatch(room);
+  watcher = await watch(room.watchId);
+  early.close();
+  await room.host.wait('room:waiting');
+  await sleep(150);
+  check(stateOf(watcher).state === 'waiting' && !watcher.last('spectate:ended'), '第一球前對手離開，觀眾留下並回到等待');
   room = await openRoom();
   watcher = await watch(room.watchId);
   room.host.close();

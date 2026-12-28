@@ -382,7 +382,8 @@ describe('玩家之間的隔離', () => {
 
 describe('房間結束', () => {
   it('玩家中途離開或等待中房主離開：觀戰者得知中止', () => {
-    const { guest, spectators } = env.startMatch(2);
+    const { guest, spectators, room } = env.startMatch(2);
+    playStrike(room); // 第一球前 guest 離開房間會保留，見 keepRoom.test.js
     env.game.leave(guest);
     for (const ws of spectators) assert.deepEqual(ws.sent.at(-1), { type: 'spectate:ended', reason: 'player_left' });
 

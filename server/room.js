@@ -5,6 +5,20 @@ const { safeSend } = require('./safeSend');
 
 const rooms = new Map();
 
+// 一場比賽的狀態：建立房間與再來一局都從這裡開始，新增欄位時不會漏掉重設
+function createMatchState() {
+  return {
+    count: initialCount(),
+    currentPitch: null,
+    half: 'top', // top = 投手先守，bottom = 換攻守
+    // 目前打擊方的席位（'host' | 'guest'）。建立方先投球，所以從 'guest' 開始，換局時反轉。
+    // 存成明確的資料而不從 room.batter._seat 推導，因為玩家斷線後 room.batter 可能是 null。
+    battingSeat: 'guest',
+    hasPitched: false, // 這一場投出過合法的球嗎；還沒投球時對手離開，房間保留
+    rematch: new Set(), // 打完後已按下「再來一局」的席位
+  };
+}
+
 // 席位（seat）與角色（role）是兩回事：
 // - 席位：'host'（建立房間的一方）或 'guest'（加入的一方），存在連線的 _seat，房間存續期間不變。
 // - 角色：'pitcher' 或 'batter'，存在連線的 _role 與 room.pitcher / room.batter，每半局交換。
@@ -17,16 +31,11 @@ function createRoom(pitcherWs) {
     batter: null,
     state: 'waiting', // waiting | loading（等雙方載入模型）| pitcher_turn | ball_in_flight | game_over
     matchId: null, // 揮棒紀錄用的隨機編號，雙方到齊時指定
-    count: initialCount(),
-    currentPitch: null,
-    half: 'top', // top = 投手先守，bottom = 換攻守
-    // 目前打擊方的席位（'host' | 'guest'）。建立方先投球，所以從 'guest' 開始，換局時反轉。
-    // 存成明確的資料而不從 room.batter._seat 推導，因為玩家斷線後 room.batter 可能是 null。
-    battingSeat: 'guest',
+    ...createMatchState(),
     watchId: null, // 觀戰代碼，與房間代碼不同；null 表示沒有開放觀戰
     isPublic: false, // 是否公開在首頁；開賽後不變，用來列出可以觀戰的比賽
     listId: null, // 列表代碼，從首頁加入時使用；只有公開而且等待對手時才有，見 publicRooms.js
-    createdAt: Date.now(), // 用來算等了多久
+    createdAt: Date.now(), // 用來算等了多久；對手在第一球前離開時重新起算
     spectators: new Set(), // 觀戰者的連線，進出見 spectators.js
   };
   rooms.set(id, room);
@@ -100,7 +109,18 @@ function getRoomByWs(ws) {
   return rooms.get(ws._roomId);
 }
 
-// 玩家離開：房間直接刪除，雙方都不再屬於它（沒有重連機制，房間少一人就不能繼續）。
+// 加入的一方在第一球前離開：房間留給房主繼續等。呼叫端負責通知與重新公開
+function removeGuest(room) {
+  const guest = room.batter;
+  guest._roomId = null;
+  guest._role = null;
+  guest._seat = null;
+  room.batter = null;
+  room.matchId = null;
+  room.state = 'waiting';
+}
+
+// 玩家離開：房間直接刪除，雙方都不再屬於它（沒有重連機制）。第一球前的 guest 離開走 removeGuest。
 // 回傳已刪除的房間，其中只剩留下的一方，供呼叫端通知；連線不在任何房間時回傳 null。
 function removePlayer(ws) {
   const room = getRoomByWs(ws);
@@ -133,6 +153,6 @@ function sendTo(ws, type, payload = {}) {
 }
 
 module.exports = {
-  createRoom, countRooms, getRooms, clearRooms, getJoinError, joinRoom, getRoom, getRoomByWs, removePlayer,
+  createMatchState, removeGuest, createRoom, countRooms, getRooms, clearRooms, getJoinError, joinRoom, getRoom, getRoomByWs, removePlayer,
   findRoomByWatchId, findRoomByListId, countSpectators, broadcast, sendToSpectators, sendTo,
 };

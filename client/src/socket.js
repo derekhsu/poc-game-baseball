@@ -2,6 +2,7 @@
 import { useGameStore } from './store/useGameStore';
 import { createConnection } from './connection';
 import { createResultHold, getHoldTimes } from './resultHold';
+import { createRematch } from './rematch';
 import { getBatterSwing } from './components/resultText';
 import { getContactDelay } from './scene/pitchTiming';
 import { loadPlayerModels } from './scene/playerAssets';
@@ -58,6 +59,10 @@ export function restartWatching() {
 }
 
 const titleNotice = createTitleNotice(document);
+const rematch = createRematch({ getStore: useGameStore.getState, send });
+
+/** 結果畫面按「再來一局」 */
+export const requestRematch = () => rematch.request();
 
 document.addEventListener('visibilitychange', () => {
   titleNotice.visibilityChanged();
@@ -85,6 +90,7 @@ function handleConnectionLost(reason) {
   }
   const store = useGameStore.getState();
   if (reason === 'too_many_messages') store.setLobbyError(reason);
+  if (store.gamePhase === 'game_over') rematch.lost();
   if (!['waiting', 'loading', 'playing'].includes(store.gamePhase)) return;
   returnToLobby();
   store.setConnectionLost(true);
@@ -101,6 +107,7 @@ export function leaveRoom() {
 function returnToLobby() {
   const store = useGameStore.getState();
   titleNotice.clear();
+  rematch.reset();
   cancelResultHold();
   store.resetMatch();
   store.setRoom(null, null);
@@ -118,7 +125,7 @@ function joinFromShareLink() {
   if (!pendingJoinId) return;
   requestRoom('room:join', { roomId: pendingJoinId });
   pendingJoinId = null;
-  // 代碼用過就從網址移除，之後重新整理（例如「再來一局」）才不會又去加入已結束的房間
+  // 代碼用過就從網址移除，之後重新整理才不會又去加入已結束的房間
   const url = new URL(window.location.href);
   url.searchParams.delete('room');
   window.history.replaceState(window.history.state, '', url);
@@ -161,6 +168,18 @@ function handleServerMessage(msg) {
       store.setSeat(msg.seat);
       store.setSpectating(null); // 每個房間都從關閉開始
       store.setIsPublic(false);
+      store.setOpponentLeft(false);
+      store.setGamePhase('waiting');
+      break;
+    case 'room:waiting':
+      // 對手在第一球前離開：回到等待畫面。公開與觀戰的狀態由伺服器接著重送
+      titleNotice.clear();
+      rematch.reset();
+      cancelResultHold();
+      store.resetMatch(); // 剛好投出的那一球也一起清掉，伺服器不會回應它
+      store.setRoom(store.roomId, msg.role);
+      store.setSeat(msg.seat);
+      store.setOpponentLeft(true);
       store.setGamePhase('waiting');
       break;
     case 'room:error':
@@ -169,6 +188,7 @@ function handleServerMessage(msg) {
     case 'room:loading':
       // 雙方到齊，但還有人沒載入完；之後每次狀態改變都會再收到，全部載入完才是 game:ready
       store.endRoomRequest();
+      rematch.reset();
       store.setRoom(store.roomId, msg.role);
       store.setSeat(msg.seat);
       store.setOpponentLoaded(msg.opponentLoaded);
@@ -179,6 +199,7 @@ function handleServerMessage(msg) {
       store.setSeat(msg.seat);
       // 新的一場比賽從這裡開始：對手斷線回到大廳後可以不重新整理就再開一場，
       // 清掉上一場留下的球路、計數、局別、比分與勝負，避免影響新的比賽（伺服器的新房間一律從頭開始）
+      rematch.reset();
       cancelResultHold();
       store.resetMatch();
       store.setGamePhase('playing');
@@ -246,8 +267,17 @@ function handleServerMessage(msg) {
       if (watching) watching.finish();
       else store.setGamePhase('game_over');
       break;
+    case 'room:rematch':
+      rematch.reply(msg);
+      break;
     case 'opponent:disconnected':
       titleNotice.clear();
+      // 打完後離開：留在結果畫面。大字停留中不可取消停留，排隊的 game:over 才會照常播完。
+      // 舊版伺服器沒有 finished，但已經在結果畫面時同樣留下
+      if (msg.finished || store.gamePhase === 'game_over') {
+        rematch.opponentLeft();
+        break;
+      }
       cancelResultHold(); // 要在 alert 之前：提示關閉後，到期的計時器會先執行
       alert('對手已斷線');
       store.setSpectating(null); // 屬於已刪除的房間

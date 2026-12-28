@@ -15,7 +15,7 @@ const PLAN = ['ball', 'ball', 'ball', 'ball', 'take', 'hit', 'foul', 'full', 'mi
 const SWINGS = { hit: {}, foul: { late: 105 }, full: { held: 800 }, miss: { offsetY: 1.6 } };
 const MAX_PITCHES = 45;
 
-const PLAYER_ONLY = ['game:ready', 'room:loading', 'opponent:disconnected', 'pitch:confirmed'];
+const PLAYER_ONLY = ['game:ready', 'room:loading', 'opponent:disconnected', 'room:waiting', 'room:rematch', 'pitch:confirmed'];
 const withoutTime = ({ t, ...message }) => JSON.stringify(message);
 const allSame = (values) => new Set(values).size === 1;
 

@@ -17,8 +17,8 @@ server/                 遊戲伺服器（CommonJS）；除了 index.js 與 swin
   rateLimit.js、limitedLog.js  訊息頻率限制；限量的錯誤紀錄
   swingRecord.js        純函式：把一球整理成一筆匿名的揮棒紀錄
   swingLogFile.js       把揮棒紀錄附加到檔案（只有 Node.js 伺服器使用）
-  messageHandler.js     訊息分派（handleMessage）、換局與結束判定、斷線處理
-  room.js               房間的建立與加入、玩家離開（刪除房間），broadcast（含觀戰者）與 sendTo
+  messageHandler.js     訊息分派（handleMessage）、換局與結束判定、再來一局、斷線處理
+  room.js               房間的建立與加入、玩家離開（保留或刪除房間），broadcast（含觀戰者）與 sendTo
   spectators.js         觀戰的開關、進出、快照與人數通知
   publicRooms.js        公開房間的開關、首頁列表的內容與推送
   safeSend.js           送出訊息；失敗時不丟例外，改為要求關閉那條連線
@@ -39,6 +39,7 @@ client/                 Vite + React 19（ESM）
   src/socket.js         分享連結自動加入、離開頁面時關閉連線，伺服器訊息 → store
   src/resultHold.js     判定後的停留（球飛行與大字）與訊息排隊（不碰 DOM 與 WebSocket）
   src/titleNotice.js    房主的分頁在背景時有人加入，改分頁標題提醒
+  src/rematch.js        打完後「再來一局」的送出、等回覆與停止等待（不碰 DOM 與 WebSocket）
   src/watching.js       觀戰端的流程：進場、快照、斷線後回來與結束（不碰 DOM 與 WebSocket）
   src/store/            zustand 全域狀態（useGameStore）
   src/store/scoreSelectors.js  純函式：席位 → 「你 / 對手」的分數與勝負
@@ -47,6 +48,7 @@ client/                 Vite + React 19（ESM）
                         觀戰：SpectatingControl（房主的開關）/ SpectatorCount（玩家看到的人數）/ Watch / SpectatorBar
   src/components/watchText.js   純函式：觀戰頁面的狀態與結束原因 → 中文說明
   src/components/roomRows.js    純函式：公開房間列表的各列，游標在列表內時維持順序
+  src/components/rematchView.js 純函式：結果畫面的「再來一局」可不可以按與說明
   src/components/waitedText.js  純函式：等了多久 → 中文說明
   src/components/errorText.js   純函式：錯誤代碼 → 中文說明
   src/components/resultText.js  純函式：判定結果 → 大字、顏色與揮棒動畫
@@ -119,7 +121,7 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 
 **同一份伺服器程式在兩個環境執行**：本機是 Node.js，線上是 Cloudflare 的 Durable Object。`gameServer.js` 與它引用的檔案不可使用 `node:` 模組或 `ws` 套件專屬的功能，連線只用標準的 `readyState`、`send`、`close`。
 
-房間狀態機（`room.state`）：`waiting → loading → pitcher_turn ⇄ ball_in_flight → game_over`。伺服器會忽略與當前狀態不符的訊息，也只接受目前投手的 `pitch:throw`，以及目前打者的 `swing:attempt` 與 `pitch:no_swing`。
+房間狀態機（`room.state`）：`waiting → loading → pitcher_turn ⇄ ball_in_flight → game_over`。另有兩條回頭路：加入的一方在第一球前離開時回到 `waiting`；`game_over` 時雙方都按「再來一局」回到 `loading`。伺服器會忽略與當前狀態不符的訊息，也只接受目前投手的 `pitch:throw`，以及目前打者的 `swing:attempt` 與 `pitch:no_swing`。
 
 訊息格式為 `{ type, ...payload }` 的 JSON：
 
@@ -133,6 +135,7 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 | C→S | `room:set_spectating` | `enabled`（只有房主在 `waiting` 時有效） |
 | C→S | `room:set_public` | `enabled`（只有房主在 `waiting` 時有效） |
 | C→S | `room:join_public` | `listId`（列表代碼，從首頁的公開房間加入） |
+| C→S | `room:rematch` | —（只有玩家在 `game_over` 時有效） |
 | C→S | `room:spectate` | `watchId`（進場；斷線後回來或更新快照時可重複送） |
 | C→S | `pitch:throw` | `pitchType`, `targetX`, `targetY`, `speed` |
 | C→S | `swing:attempt` | `timing`, `directionX`, `directionY`, `power` |
@@ -142,7 +145,9 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 | S→C | `room:error` | `error`（`room_not_found` / `room_full` / `room_limit` / `public_room_gone`） |
 | S→C | `room:loading` | `role`, `seat`, `opponentLoaded`（雙方到齊但有人還沒載入完） |
 | S→C | `game:ready` | `role`, `seat`（各自收到自己的席位；雙方都載入完才送，收到就開始） |
-| S→C | `room:public` | `enabled`；只送房主，回應 `room:set_public` |
+| S→C | `room:waiting` | `role`, `seat`；加入的一方在第一球前離開，只送房主，之後接著重送 `room:public` 與 `room:spectating` |
+| S→C | `room:rematch` | `you`, `opponent`（各自有沒有按「再來一局」）；只送玩家。兩人都按了不送這則，直接 `game:ready` |
+| S→C | `room:public` | `enabled`；只送房主，回應 `room:set_public`，回到等待時也會送 |
 | S→C | `room:list` | `waiting`（`[{ listId, waitedSec }]`）, `playing`（`[{ watchId, watching }]`）；只送不在房間也沒在觀戰的人，隨時會到；剛連上就會收到，所以用連結進來的人也會先收到一次 |
 | S→C | `room:spectating` | `enabled`, `watching`（人數）, `watchId`（只給房主）；只送玩家，沒開放過就不送 |
 | S→C | `spectate:state` | `state`, `half`, `count`（`{ strikes, balls, outs }`）, `score`, `winner`；只送觀戰者 |
@@ -153,7 +158,7 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 | S→C | `count:update` | `strikes`, `balls`, `outs`, `score`（`{ host, guest }`） |
 | S→C | `inning:switch` | `half`, `score`（`{ host, guest }`） |
 | S→C | `game:over` | `winner`（`host` / `guest` / `draw`）, `score`（`{ host, guest }`） |
-| S→C | `opponent:disconnected` | — |
+| S→C | `opponent:disconnected` | `finished`（打完後才離開時為 `true`，其餘沒有這個欄位） |
 
 觀戰者另外會收到 `hit:result`、`count:update`、`inning:switch` 與 `game:over`，內容與玩家相同；不會收到 `game:ready`、`room:loading` 與 `opponent:disconnected`。
 
@@ -199,7 +204,7 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 - **repo 是公開的，Mixamo 的 FBX 不可提交**（授權不允許散布原始檔），根目錄的 `.gitignore` 已排除 `*.fbx`；轉成其他格式的動畫檔也一樣。提交前確認沒有密碼、金鑰或個人資料。
 - `server/node_modules` 已被提交進版控，`server/` 沒有自己的 `.gitignore`；`cloudflare/node_modules` 不進版控，不可把 wrangler 裝進 `server/`。
 - **分享連結只自動加入一次。** `socket.js` 在載入頁面時讀取 `?room=`，連線成功後送出一次 `room:join`，並把 `?room=` 從網址移除，所以斷線回到大廳或重新整理都不會再加入。代碼轉大寫只在用戶端做，伺服器是完全比對。（QA S2-4 的修正）
-- **任何一方玩家離開，房間就會刪除，也沒有重連機制**（觀戰者離開不影響房間）。斷線、建立新房或加入別的房間都算離開（`messageHandler.js` 的 `leaveRoom`）：另一方收到 `opponent:disconnected` 並回到大廳，舊代碼之後得到 `room_not_found`。加入失敗時保留原本的房間；加入自己的房間會得到 `room_full`。（QA S1-5、S2-5 的修正）
+- **玩家離開後沒有重連機制**（觀戰者離開不影響房間）。斷線、建立新房或加入別的房間都算離開（`messageHandler.js` 的 `leaveRoom`）。只有一種情況房間保留：**加入的一方在這一場還沒投出任何一球時離開**（含雙方載入中），房主回到等待畫面（`room:waiting`），代碼、公開與觀戰設定都保留，觀眾收到 `waiting` 的快照。其餘情況房間刪除、舊代碼之後得到 `room_not_found`：比賽中另一方收到 `opponent:disconnected` 並回到大廳；打完後收到的帶 `finished`，另一方留在結果畫面。加入失敗時保留原本的房間；加入自己的房間會得到 `room_full`。（QA S1-5、S2-5 的修正）
 - **離開頁面要主動關閉連線。** 瀏覽器可能把頁面放進上一頁快取（bfcache），連線不會自己關閉，所以 `socket.js` 在 `pagehide` 時關閉，從快取還原（`pageshow` 且 `persisted`）時回到大廳並重新連線。
 - **斷網靠應用層的心跳偵測。** 伺服器每 10 秒送 `heartbeat`，用戶端收到就回覆；連續兩次沒有回覆，第三次就視為離開（20 到 30 秒）。用戶端約 20 秒沒收到訊息先送 `ping`，30 秒仍沒有回應才算斷線。兩端都只數次數、不比對時間，背景分頁與休眠才不會誤判。協定層的 ping 在 Cloudflare 不能用，瀏覽器也看不到。
 - **收到第一則心跳才算連上**，不是 `onopen`：人數已滿時伺服器會先接受再關閉，才能告知原因。
@@ -220,7 +225,10 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 - **觀戰沒有延遲，前提是不送預覽。** 投手的瞄準、選球種與打者的打擊框都不經過伺服器，不可為了觀戰新增；球抵達前，觀戰畫面不可顯示球種或落點。
 - **觀戰的終點畫面都要關閉連線且不自動重試**（無法進入、觀戰關閉、玩家離開、比賽結束），否則會一直佔用連線名額。打完後玩家先離開時（`finished`）只關連線，最後一球的大字與 `game:over` 要播完。意外斷線則自動重連，回到同一場。
 - **觀戰中途加入不補播正在飛的球**，快照只有計數，從這一球的結果開始看。分頁離開畫面 10 秒以上，回來時會重新取得快照。
-- **「再來一局」會把對手踢回大廳（QA S2-6，尚未修正）。** 它只是重新整理頁面，等同離開房間，還在看結果的對手會跳出斷線提示。
+- **有沒有投過球看 `room.hasPitched`**（接受合法的 `pitch:throw` 時設定），不可從球數或比分推測。`createMatchState`（`room.js`）是一場比賽的狀態，建立房間與再來一局共用，新增單場欄位加在這裡。
+- **回到等待時訊息順序不可顛倒**：先 `room:waiting`，再 `room:public` 與 `room:spectating`，因為用戶端收到前者時會 `resetMatch`。公開的房間換一組 `listId`，等待時間重新起算（`publicRooms.js` 的 `relist`）。`room:create` 的房間上限只在離開真的會刪房時才扣掉原本那一間。
+- **再來一局在同一個房間進行**（QA S2-6 的修正）：兩人都送 `room:rematch` 才開始，房主一律先投（`getPitcherSeat` 依賴這一點），每一場換新的 `matchId`。用戶端送出後 5 秒沒有回覆就停止等待（`rematch.js`，舊版伺服器不認得這則訊息）。打完後對手離開時**不可** `cancelResultHold`，最後一球停留中排隊的 `game:over` 要照常播完。
+- **已知限制：部署前就開著的舊網頁當房主時，不認得 `room:waiting`**，加入的人在第一球前離開後會停在比賽畫面，重新整理可回首頁（只在部署後的短時間內發生，不為此保留舊路徑）。
 - **新的一場從 `resetMatch` 開始。** 斷線或打完後可以不重新整理就再開一場，所以收到 `game:ready` 時由 store 的 `resetMatch` 清掉上一場的狀態；store 新增與單場比賽有關的欄位時，要一併加進 `resetMatch`（QA S1-4，已修復）。
 - `client/README.md`、`client/src/index.css`、`client/src/App.css` 與 `client/src/assets/` 都是 Vite 範本留下的檔案，程式沒有引用；實際樣式寫在各元件的 inline style 與 `client/index.html`。
 

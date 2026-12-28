@@ -17,10 +17,16 @@ function setPublic(ws, enabled) {
   sendTo(ws, 'room:public', { enabled });
 }
 
-/** 要列出的房間，最多 max 筆：先列等待對手的。房間依建立的順序存放，所以等最久的在前 */
+/** 房間回到等待對手時呼叫：公開的房間換一組列表代碼，等待時間重新起算 */
+function relist(room) {
+  room.createdAt = Date.now();
+  if (room.isPublic) room.listId = nanoid(LIST_ID_LENGTH);
+}
+
+/** 要列出的房間，最多 max 筆：先列等待對手的，等最久的在前 */
 function getListedRooms(max) {
   const rooms = getRooms().filter((room) => room.isPublic);
-  const waiting = rooms.filter((room) => room.state === 'waiting').slice(0, max);
+  const waiting = rooms.filter((room) => room.state === 'waiting').sort((a, b) => a.createdAt - b.createdAt).slice(0, max);
   // 觀戰代碼可以公開：房主同時選擇了公開與開放觀戰
   const playing = rooms.filter((room) => room.watchId && LIVE_STATES.has(room.state)).slice(0, max - waiting.length);
   return { waiting, playing };
@@ -72,4 +78,4 @@ function createRoomListPusher({ getSockets, maxListed, pushMs }) {
   };
 }
 
-module.exports = { setPublic, createRoomListPusher };
+module.exports = { setPublic, relist, createRoomListPusher };

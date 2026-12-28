@@ -132,7 +132,7 @@ describe('Cloudflare 本機模擬', { timeout: 60000 }, () => {
     const breakIt = await sendBadFrame((await host.next()).roomId);
     assert.equal((await host.next()).type, 'room:loading');
     breakIt();
-    assert.equal((await host.next()).type, 'opponent:disconnected');
+    assert.equal((await host.next()).type, 'room:waiting'); // 還沒投球，房間保留
 
     for (const bad of ['{oops', 'null', '5', '[]', 'x'.repeat(5000)]) {
       const client = await connect();
@@ -146,7 +146,7 @@ describe('Cloudflare 本機模擬', { timeout: 60000 }, () => {
 
   it('沒有回覆心跳（斷網）時通知對手，並關閉那條連線', async () => {
     const { host, guest } = await startMatch({ replies: false });
-    assert.equal((await host.next()).type, 'opponent:disconnected');
+    assert.equal((await host.next()).type, 'room:waiting');
     // 只是停頓過久、網路其實還通的一方也要知道，否則會停在「已連上」卻沒有任何回應
     const timeout = new Promise((resolve) => { setTimeout(resolve, 2000, '沒有關閉'); });
     assert.notEqual(await Promise.race([guest.closed, timeout]), '沒有關閉');
@@ -181,6 +181,64 @@ describe('Cloudflare 本機模擬', { timeout: 60000 }, () => {
     assert.equal((await guest.next()).watching, 0);
     host.send('pitch:throw', PITCH);
     assert.equal((await guest.next()).type, 'pitch:incoming');
+    await closeAll();
+  });
+
+  // 依序讀到指定種類的訊息為止
+  const until = async (client, type) => {
+    for (;;) {
+      const msg = await client.next();
+      if (msg.type === type) return msg;
+    }
+  };
+
+  // 好球帶中央、不揮棒：上下半局各九球
+  const playOut = async (host, guest) => {
+    for (const [pitcher, batter] of [[host, guest], [guest, host]]) {
+      for (let i = 0; i < 9; i += 1) {
+        pitcher.send('pitch:throw', PITCH);
+        await until(batter, 'pitch:incoming');
+        batter.send('pitch:no_swing');
+        await until(pitcher, 'count:update');
+      }
+    }
+    for (const client of [host, guest]) await until(client, 'game:over');
+  };
+
+  it('打完後對手離開，另一方收到 finished', async () => {
+    const { host, guest } = await startMatch();
+    await playOut(host, guest);
+    guest.ws.close();
+    assert.deepEqual(await host.next(), { type: 'opponent:disconnected', finished: true });
+    await closeAll();
+  });
+
+  it('第一球前對手離開：房主回到等待，下一個人可以用原本的代碼加入', async () => {
+    const { host, guest, roomId } = await startMatch();
+    guest.ws.close();
+    assert.deepEqual(await host.next(), { type: 'room:waiting', role: 'pitcher', seat: 'host' });
+    assert.deepEqual(await host.next(), { type: 'room:public', enabled: false });
+    const next = await connect();
+    next.send('player:loaded');
+    next.send('room:join', { roomId });
+    for (const client of [host, next]) assert.equal((await client.next()).type, 'game:ready');
+    await closeAll();
+  });
+
+  it('打完後雙方再來一局', async () => {
+    const { host, guest } = await startMatch();
+    await playOut(host, guest);
+
+    guest.send('room:rematch');
+    assert.deepEqual(await guest.next(), { type: 'room:rematch', you: true, opponent: false });
+    assert.deepEqual(await host.next(), { type: 'room:rematch', you: false, opponent: true });
+    host.send('room:rematch');
+    assert.deepEqual(await host.next(), { type: 'game:ready', role: 'pitcher', seat: 'host' });
+    assert.deepEqual(await guest.next(), { type: 'game:ready', role: 'batter', seat: 'guest' });
+    host.send('pitch:throw', PITCH);
+    await until(guest, 'pitch:incoming');
+    guest.send('pitch:no_swing');
+    assert.deepEqual((await until(guest, 'count:update')).score, { host: 0, guest: 0 });
     await closeAll();
   });
 

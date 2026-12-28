@@ -977,8 +977,10 @@ describe('handleDisconnect', () => {
     assert.equal(guest._roomId, null);
   });
 
-  it('打者斷線時投手收到 opponent:disconnected，房間刪除，投手不再屬於任何房間', () => {
+  it('投球後打者斷線時投手收到 opponent:disconnected，房間刪除，投手不再屬於任何房間', () => {
     const { host, guest, room } = startGame();
+    throwPitch(room);
+    clearSent(host, guest);
 
     handleDisconnect(guest);
 
@@ -1059,6 +1061,7 @@ describe('handleDisconnect', () => {
     for (const leaver of ['host', 'guest']) {
       const game = startGame();
       const stayer = leaver === 'host' ? game.guest : game.host;
+      throwPitch(game.room);
       handleDisconnect(game[leaver]);
       clearSent(stayer);
       const third = createFakeWs();
@@ -1104,6 +1107,8 @@ describe('換房', () => {
 
   it('比賽中建立新房間：原對手收到 opponent:disconnected，舊房間刪除', () => {
     const { host, guest, room } = startGame();
+    throwPitch(room);
+    clearSent(host, guest);
 
     handleMessage(guest, { type: 'room:create' });
 
@@ -1116,7 +1121,8 @@ describe('換房', () => {
   it('比賽中成功加入別的房間：原對手收到通知，新比賽不受舊對手影響', () => {
     const { host: oldHost, guest: mover, room: oldRoom } = startGame();
     const { host: newHost, room: newRoom } = createWaitingRoom();
-    clearSent(newHost);
+    throwPitch(oldRoom);
+    clearSent(oldHost, mover, newHost);
 
     handleMessage(mover, { type: 'room:join', roomId: newRoom.id });
 
@@ -1245,11 +1251,13 @@ describe('等待雙方載入模型', () => {
     assert.deepEqual(host.sent, []);
   });
 
-  it('等待載入時對手離開，照既有流程通知', () => {
+  it('等待載入時對手離開，房主回到等待', () => {
     const { host, guest, room } = joinWith(false, false);
     handleDisconnect(guest);
-    assert.deepEqual(lastMessage(host), { type: 'opponent:disconnected' });
-    assert.equal(getRoom(room.id), undefined);
+    assert.equal(messagesOfType(host, 'room:waiting').length, 1);
+    assert.equal(messagesOfType(host, 'opponent:disconnected').length, 0);
+    assert.equal(getRoom(room.id), room);
+    assert.equal(room.state, 'waiting');
   });
 });
 

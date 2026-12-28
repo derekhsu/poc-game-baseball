@@ -11,7 +11,7 @@ import PublicRoomList from './PublicRoomList';
 import SpectatingControl from './SpectatingControl';
 
 export default function Lobby() {
-  const { roomId, gamePhase, connectionStatus, connectionLost, lobbyError, isRequestingRoom } = useGameStore();
+  const { roomId, gamePhase, connectionStatus, connectionLost, lobbyError, isRequestingRoom, opponentLeft } = useGameStore();
   const [joinId, setJoinId] = useState('');
   const [isCopied, setIsCopied] = useState(false);
   const shareUrl = roomId ? `${window.location.origin}?room=${roomId}` : '';
@@ -45,7 +45,10 @@ export default function Lobby() {
         <p style={styles.label}>給對手的邀請連結</p>
         <code style={styles.url}>{shareUrl}</code>
         <button onClick={handleCopy} style={styles.btn}>{isCopied ? '已複製邀請連結' : '複製邀請連結'}</button>
-        <p style={styles.hint}>等待對手加入...</p>
+        {/* 兩種說明在同一行，切換時不推動下面的開關 */}
+        <p role="status" style={opponentLeft ? styles.left : styles.hint}>
+          {opponentLeft ? '對手離開了，繼續等待新的對手...' : '等待對手加入...'}
+        </p>
         <div style={styles.columns}>
           <PublicControl />
           <SpectatingControl />
@@ -100,6 +103,7 @@ const styles = {
   lost: { background: '#ff6b6b22', border: '1px solid #ff6b6b', borderRadius: 8, padding: '6px 16px', fontSize: 14, lineHeight: '20px', fontWeight: 'bold' },
   label: { fontSize: 14, fontWeight: 'bold' },
   hint: { color: '#aaa', marginTop: 4 },
+  left: { color: '#ffd166', fontWeight: 'bold', marginTop: 4 },
   privacy: { color: '#888', fontSize: 12 },
   divider: { width: 220, height: 1, background: '#ffffff22', margin: '8px 0' },
 };

@@ -28,7 +28,7 @@ function sendSpectating(room) {
   }
 }
 
-/** 房間進入載入中或比賽開始時呼叫。沒有開放觀戰時不送任何訊息 */
+/** 房間進入載入中、比賽開始或回到等待時呼叫。沒有開放觀戰時不送任何訊息 */
 function announceStart(room) {
   if (room.watchId === null) return;
   sendSpectating(room);
