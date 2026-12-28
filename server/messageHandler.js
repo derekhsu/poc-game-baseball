@@ -1,19 +1,25 @@
 // server/messageHandler.js
-const { createRoom, countRooms, getJoinError, joinRoom, getRoomByWs, removePlayer, broadcast, sendTo } = require('./room');
+const { createRoom, countRooms, getJoinError, joinRoom, getRoomByWs, removePlayer, broadcast, sendToSpectators, sendTo } = require('./room');
+const { announceStart, setSpectating, spectate, stopWatching, endSpectating } = require('./spectators');
 const { isValidPitch, resolveAtBat, applyResult, determineWinner } = require('./gameEngine');
 
 // 由 gameServer.js 在啟動時設定；單元測試不設定就沒有上限，也不記錄
 let maxRooms = Infinity;
+let spectatorLimits = { maxSpectators: Infinity, maxSpectatorsPerRoom: Infinity };
 let onPitchResolved = () => {};
 
 /**
  * @param {object} options
  * @param {number} [options.maxRooms] 同時存在的房間上限
+ * @param {number} [options.maxSpectators] 全站的觀戰人數上限
+ * @param {number} [options.maxSpectatorsPerRoom] 每場的觀戰人數上限
  * @param {(room: object, swing: object | null, result: object) => void} [options.onPitchResolved]
  *   每一球判定後、更新計數前呼叫一次
  */
 function configure(options) {
   ({ maxRooms = Infinity, onPitchResolved = () => {} } = options);
+  const { maxSpectators = Infinity, maxSpectatorsPerRoom = Infinity } = options;
+  spectatorLimits = { maxSpectators, maxSpectatorsPerRoom };
 }
 
 function handleMessage(ws, msg) {
@@ -56,6 +62,12 @@ function handleMessage(ws, msg) {
       startWhenLoaded(room);
       break;
     }
+    case 'room:set_spectating':
+      setSpectating(ws, msg.enabled);
+      break;
+    case 'room:spectate':
+      spectate(ws, msg.watchId, spectatorLimits);
+      break;
     case 'pitch:throw': {
       const room = getRoomByWs(ws);
       if (!room || room.pitcher !== ws || room.state !== 'pitcher_turn') return;
@@ -63,13 +75,10 @@ function handleMessage(ws, msg) {
       if (!isValidPitch(msg)) return;
       room.currentPitch = { type: msg.pitchType, targetX: msg.targetX, targetY: msg.targetY, speed: msg.speed };
       room.state = 'ball_in_flight';
-      sendTo(room.batter, 'pitch:incoming', {
-        pitchType: msg.pitchType,
-        targetX: msg.targetX,
-        targetY: msg.targetY,
-        speed: msg.speed,
-      });
+      const incoming = { pitchType: msg.pitchType, targetX: msg.targetX, targetY: msg.targetY, speed: msg.speed };
+      sendTo(room.batter, 'pitch:incoming', incoming);
       sendTo(room.pitcher, 'pitch:confirmed', {});
+      sendToSpectators(room, 'pitch:incoming', incoming); // 與打者同時，不會更早知道球路
       break;
     }
     case 'swing:attempt': {
@@ -110,6 +119,7 @@ function startWhenLoaded(room) {
       sendTo(ws, 'room:loading', { ...player, opponentLoaded: Boolean(opponent._isLoaded) });
     }
   }
+  announceStart(room); // 在 game:ready 之後：用戶端收到 game:ready 會清掉上一場的狀態
 }
 
 /**
@@ -170,15 +180,17 @@ function handleInningOver(room) {
 }
 
 /**
- * 離開目前的房間並通知另一方；不在任何房間時不做事。斷線與換房共用。
+ * 離開目前的房間並通知另一方與觀戰者；觀戰者則只是停止觀戰。不在任何房間時不做事。斷線與換房共用。
  * @param {object} ws 離開的連線
  * @returns {void}
  */
 function leaveRoom(ws) {
+  stopWatching(ws);
   const room = removePlayer(ws);
   if (!room) return;
   const other = room.pitcher || room.batter;
   if (other) sendTo(other, 'opponent:disconnected', {});
+  endSpectating(room, room.state === 'game_over' ? 'finished' : 'player_left');
 }
 
 function handleDisconnect(ws) {

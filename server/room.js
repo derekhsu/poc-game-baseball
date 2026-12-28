@@ -1,6 +1,7 @@
 // server/room.js
 const { nanoid } = require('nanoid');
 const { initialCount } = require('./gameEngine');
+const { safeSend } = require('./safeSend');
 
 const rooms = new Map();
 
@@ -22,6 +23,8 @@ function createRoom(pitcherWs) {
     // 目前打擊方的席位（'host' | 'guest'）。建立方先投球，所以從 'guest' 開始，換局時反轉。
     // 存成明確的資料而不從 room.batter._seat 推導，因為玩家斷線後 room.batter 可能是 null。
     battingSeat: 'guest',
+    watchId: null, // 觀戰代碼，與房間代碼不同；null 表示沒有開放觀戰
+    spectators: new Set(), // 觀戰者的連線，進出見 spectators.js
   };
   rooms.set(id, room);
   pitcherWs._roomId = id;
@@ -65,6 +68,19 @@ function getRoom(roomId) {
   return rooms.get(roomId);
 }
 
+// 沒有開放觀戰的房間 watchId 是 null，所以要先確認傳入的是字串
+function findRoomByWatchId(watchId) {
+  if (typeof watchId !== 'string') return undefined;
+  return [...rooms.values()].find((room) => room.watchId === watchId);
+}
+
+/** 全站的觀戰人數 */
+function countSpectators() {
+  let count = 0;
+  for (const room of rooms.values()) count += room.spectators.size;
+  return count;
+}
+
 function getRoomByWs(ws) {
   return rooms.get(ws._roomId);
 }
@@ -86,14 +102,22 @@ function removePlayer(ws) {
   return room;
 }
 
+// 送給雙方與觀戰者，永遠先送玩家
 function broadcast(room, type, payload = {}) {
   const msg = JSON.stringify({ type, ...payload });
-  if (room.pitcher?.readyState === 1) room.pitcher.send(msg);
-  if (room.batter?.readyState === 1) room.batter.send(msg);
+  for (const ws of [room.pitcher, room.batter, ...room.spectators]) safeSend(ws, msg);
+}
+
+function sendToSpectators(room, type, payload = {}) {
+  const msg = JSON.stringify({ type, ...payload });
+  for (const ws of room.spectators) safeSend(ws, msg);
 }
 
 function sendTo(ws, type, payload = {}) {
-  if (ws?.readyState === 1) ws.send(JSON.stringify({ type, ...payload }));
+  safeSend(ws, JSON.stringify({ type, ...payload }));
 }
 
-module.exports = { createRoom, countRooms, clearRooms, getJoinError, joinRoom, getRoom, getRoomByWs, removePlayer, broadcast, sendTo };
+module.exports = {
+  createRoom, countRooms, clearRooms, getJoinError, joinRoom, getRoom, getRoomByWs, removePlayer,
+  findRoomByWatchId, countSpectators, broadcast, sendToSpectators, sendTo,
+};

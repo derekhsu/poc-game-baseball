@@ -151,6 +151,37 @@ describe('Cloudflare 本機模擬', { timeout: 60000 }, () => {
     await closeAll();
   });
 
+  it('觀戰者用另一組代碼進場、收到與玩家相同的結果，離線後比賽照常', async () => {
+    const [host, guest, spectator] = await Promise.all([connect(), connect(), connect()]);
+    for (const client of [host, guest]) client.send('player:loaded');
+    host.send('room:create');
+    const { roomId } = await host.next();
+    host.send('room:set_spectating', { enabled: true });
+    const { watchId } = await host.next();
+    spectator.send('room:spectate', { watchId });
+    assert.equal((await spectator.next()).state, 'waiting');
+    assert.equal((await host.next()).watching, 1);
+
+    guest.send('room:join', { roomId });
+    assert.equal((await spectator.next()).state, 'pitcher_turn');
+    for (const client of [host, guest]) {
+      assert.equal((await client.next()).type, 'game:ready');
+      assert.equal((await client.next()).type, 'room:spectating');
+    }
+    host.send('pitch:throw', PITCH);
+    assert.equal((await guest.next()).type, 'pitch:incoming');
+    assert.deepEqual(await spectator.next(), { type: 'pitch:incoming', ...PITCH });
+    guest.send('pitch:no_swing');
+    assert.deepEqual(await spectator.next(), await guest.next());
+    assert.deepEqual(await spectator.next(), await guest.next());
+
+    spectator.ws.close();
+    assert.equal((await guest.next()).watching, 0);
+    host.send('pitch:throw', PITCH);
+    assert.equal((await guest.next()).type, 'pitch:incoming');
+    await closeAll();
+  });
+
   it('連線、房間與訊息頻率的上限都告知原因', async () => {
     const clients = await Promise.all(Array.from({ length: VARS.MAX_CONNECTIONS }, () => connect()));
     await assert.rejects(connect(), { code: 4001, reason: 'server_full' });

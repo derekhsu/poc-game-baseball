@@ -1,7 +1,7 @@
 // 連線管理：中斷的通知、舊連線與主動關閉的分辨、自動重試的間隔，用假的 WebSocket 與模擬計時器測試。
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { LOST_TICKS, PROBE_TICKS, RETRY_DELAYS_MS, WATCH_MS, createConnection } from '../src/connection.js';
+import { FULL_RETRY_MS, LOST_TICKS, PROBE_TICKS, RETRY_DELAYS_MS, WATCH_MS, createConnection } from '../src/connection.js';
 
 const HEARTBEAT = '{"type":"heartbeat"}';
 
@@ -54,6 +54,27 @@ describe('連線管理', () => {
     assert.equal(sockets.length, 2);
     for (let i = 1; i < 5; i++) { drop(sockets[i]); mock.timers.tick(RETRY_DELAYS_MS[Math.min(i, 3)]); }
     assert.equal(count('onLost'), 1); // 重試失敗不再通知
+  });
+
+  it('伺服器滿員時每分鐘才重試一次；使用者可以立刻重試，其他原因維持原本的間隔', () => {
+    const { connection, sockets, events, count, drop } = setup();
+    connection.connect();
+    for (let i = 0; i < 3; i += 1) {
+      sockets[i].readyState = 1; // 先接受再關閉，不算連上
+      drop(sockets[i], 'server_full');
+      mock.timers.tick(FULL_RETRY_MS - 1);
+      assert.equal(sockets.length, i + 1);
+      mock.timers.tick(1);
+      assert.equal(sockets.length, i + 2);
+    }
+    assert.equal(events.at(-1), 'offline:server_full');
+    assert.equal(count('onOpen') + count('onLost'), 0);
+    drop(sockets[3], 'server_full');
+    connection.retryNow();
+    assert.equal(sockets.length, 5);
+    drop(sockets[4]);
+    mock.timers.tick(RETRY_DELAYS_MS[0]);
+    assert.equal(sockets.length, 6);
   });
 
   it('伺服器還沒啟動：不算中斷，之後連上時照常觸發 onOpen', () => {
@@ -139,19 +160,6 @@ describe('連線管理', () => {
     drop(sockets[0]);
     connection.send({ type: 'd' });
     assert.deepEqual(sockets[0].sent, [HEARTBEAT, '{"type":"c"}']);
-  });
-
-  it('人數已滿：先接受再關閉不算連上，重試間隔照樣拉長', () => {
-    const { connection, sockets, events, count, drop } = setup();
-    connection.connect();
-    RETRY_DELAYS_MS.forEach((ms, i) => {
-      sockets[i].readyState = 1;
-      drop(sockets[i], 'server_full');
-      mock.timers.tick(ms);
-      assert.equal(sockets.length, i + 2);
-    });
-    assert.equal(events.at(-1), 'offline:server_full');
-    assert.equal(count('onOpen') + count('onLost'), 0);
   });
 
   it('連續多次都連不上才標示 unreachable，連上後重新計算', () => {

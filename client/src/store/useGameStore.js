@@ -11,7 +11,10 @@ export const useGameStore = create((set) => ({
   roomId: null,
   role: null,           // 'pitcher' | 'batter'，目前的角色，每半局交換
   seat: null,           // 'host' | 'guest' | null，席位：建立房間為 host、加入為 guest，整場不變
-  gamePhase: 'lobby',   // 'lobby' | 'waiting' | 'loading' | 'playing' | 'game_over'
+  gamePhase: 'lobby',   // 'lobby' | 'waiting' | 'loading' | 'playing' | 'game_over'；觀戰者在比賽畫面之外是 'watching'
+  isSpectator: false,   // 用觀戰連結開啟的頁面；role、seat 與 roomId 一律是 null
+  watchStatus: 'entering', // 觀戰頁面的狀態或結束的原因，見 watchText.js
+  spectating: null,     // 玩家才有：{ enabled, watching, watchId }，這場是否開放觀戰與人數；watchId 只有房主有
   gameState: 'pitcher_turn', // 'pitcher_turn' | 'ball_in_flight'
   count: { strikes: 0, balls: 0, outs: 0 },
   score: { host: 0, guest: 0 }, // 以席位為鍵；「你 / 對手」的對應見 scoreSelectors.js
@@ -32,6 +35,9 @@ export const useGameStore = create((set) => ({
   setRoom: (roomId, role) => set({ roomId, role }),
   setSeat: (seat) => set({ seat }),
   setGamePhase: (phase) => set({ gamePhase: phase }),
+  startWatching: () => set({ isSpectator: true, roomId: null, role: null, seat: null }),
+  setWatchStatus: (status) => set({ watchStatus: status }),
+  setSpectating: (spectating) => set({ spectating }),
   setGameState: (state) => set({ gameState: state }),
   setCount: (count) => set({ count }),
   setScore: (score) => set({ score }),
@@ -61,5 +67,6 @@ export const useGameStore = create((set) => ({
     batterSwing: null,
     swingStartedAt: null,
     incomingPitch: null,
+    spectating: null, // 開放觀戰時，伺服器會在 game:ready 之後再送一次
   }),
 }));

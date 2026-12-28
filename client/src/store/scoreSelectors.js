@@ -12,6 +12,9 @@
  * @typedef {{ host: number, guest: number }} Score
  */
 
+/** 觀戰者看到的隊伍名稱，與球衣顏色（playerModel.js 的 TEAMS）一致 */
+export const TEAM_NAMES = { host: '紅隊', guest: '藍隊' };
+
 /**
  * 判斷傳入值是否為合法的席位。
  * @param {unknown} seat 要檢查的值

@@ -6,6 +6,7 @@ import { getBatterSwing } from './components/resultText';
 import { getContactDelay } from './scene/pitchTiming';
 import { loadPlayerModels } from './scene/playerAssets';
 import { getServerUrl } from './serverUrl';
+import { createWatching, getNextRole, readWatchId } from './watching';
 
 const WS_URL = getServerUrl(import.meta.env.VITE_WS_URL, window.location);
 
@@ -18,6 +19,8 @@ const resultHold = createResultHold({
 // 分享連結（?room=）中等待自動加入的房間代碼。只在載入頁面時讀一次，送出後清空，
 // 所以大廳重新掛載（斷線、StrictMode）不會再加入一次
 let pendingJoinId = readRoomParam();
+// 觀戰連結（?watch=）。留在網址上，重新整理會回到同一場；同時有兩個參數時以觀戰為準，才不會佔走對手的位置
+const watchId = readWatchId(window.location.search);
 
 function readRoomParam() {
   const roomParam = new URLSearchParams(window.location.search).get('room');
@@ -33,10 +36,33 @@ const connection = createConnection({
 });
 export const { connect, retryNow } = connection;
 
+const watching = watchId && createWatching({
+  watchId,
+  getStore: useGameStore.getState,
+  send,
+  closeConnection: connection.close,
+  cancelResultHold,
+});
+watching?.start();
+
+/** 觀戰頁面掛載時連線；已經結束的畫面不會重新連線 */
+export function connectToWatch() {
+  if (watching.needsConnection()) connect();
+}
+
+/** 使用者按「再試一次」 */
+export function restartWatching() {
+  watching.start();
+  connect();
+}
+
+document.addEventListener('visibilitychange', () => watching?.visibilityChanged(document.hidden, performance.now()));
+
 function handleOpen() {
   // 載入狀態記在伺服器的連線上，每次重新連線都要再回報
   if (useGameStore.getState().modelLoad.status === 'ready') send('player:loaded');
-  joinFromShareLink();
+  if (watching) watching.request();
+  else joinFromShareLink();
 }
 
 // 連上之後才載入完成時回報
@@ -47,6 +73,10 @@ useGameStore.subscribe((state, previous) => {
 // 自己的連線中斷：伺服器會刪除房間，這一場無法繼續，回到大廳並顯示提示。
 // 大廳只需要更新連線狀態；結束畫面保留結果
 function handleConnectionLost(reason) {
+  if (watching) {
+    watching.lost(); // 觀戰者不佔席位，重新連上就能回到同一場
+    return;
+  }
   const store = useGameStore.getState();
   if (reason === 'too_many_messages') store.setLobbyError(reason);
   if (!['waiting', 'loading', 'playing'].includes(store.gamePhase)) return;
@@ -94,6 +124,10 @@ window.addEventListener('pagehide', () => connection.close());
 // 大廳可能本來就掛載著（等待對手時），所以在這裡直接連線，不依賴 Lobby 的 effect
 window.addEventListener('pageshow', (event) => {
   if (!event.persisted) return;
+  if (watching) {
+    if (watching.needsConnection()) restartWatching();
+    return;
+  }
   returnToLobby();
   connect();
   loadPlayerModels(); // 離開時還沒載入完的話，下載可能已被中斷
@@ -111,6 +145,7 @@ function handleServerMessage(msg) {
       store.setLobbyError(null);
       store.setRoom(msg.roomId, msg.role);
       store.setSeat(msg.seat);
+      store.setSpectating(null); // 每個房間都從關閉開始
       store.setGamePhase('waiting');
       break;
     case 'room:error':
@@ -131,6 +166,14 @@ function handleServerMessage(msg) {
       cancelResultHold();
       store.resetMatch();
       store.setGamePhase('playing');
+      break;
+    case 'room:spectating':
+      store.setSpectating({ enabled: msg.enabled, watching: msg.watching, watchId: msg.watchId ?? null });
+      break;
+    case 'spectate:state':
+    case 'spectate:error':
+    case 'spectate:ended':
+      watching?.handle(msg);
       break;
     case 'pitch:incoming':
       // startedAt 是這一球的唯一時鐘起點，要在 ball_in_flight 之前寫入。
@@ -168,7 +211,7 @@ function handleServerMessage(msg) {
       store.resetCount();
       store.setScore(msg.score);
       // 只反轉角色；席位（seat）整場不變，這裡不得修改
-      store.setRoom(store.roomId, store.role === 'pitcher' ? 'batter' : 'pitcher');
+      store.setRoom(store.roomId, getNextRole(store.role));
       store.setGameState('pitcher_turn');
       // 大字在停留結束時已清掉，這裡再清一次作為保險；揮棒動畫屬於原打者，新打者不接著播
       store.clearResult();
@@ -178,11 +221,13 @@ function handleServerMessage(msg) {
       // 勝負以伺服器的 winner 為準，用戶端不自行比較分數
       store.setWinner(msg.winner);
       store.setScore(msg.score);
-      store.setGamePhase('game_over');
+      if (watching) watching.finish();
+      else store.setGamePhase('game_over');
       break;
     case 'opponent:disconnected':
       cancelResultHold(); // 要在 alert 之前：提示關閉後，到期的計時器會先執行
       alert('對手已斷線');
+      store.setSpectating(null); // 屬於已刪除的房間
       store.setGamePhase('lobby');
       break;
   }

@@ -20,6 +20,8 @@ function createGameServer({ config, onSwing = () => {}, abort, log = createLimit
   clearRooms(); // 重新建立時，之前留下的房間裡都是已經中斷的連線
   configure({
     maxRooms: config.maxRooms,
+    maxSpectators: config.maxSpectators,
+    maxSpectatorsPerRoom: config.maxSpectatorsPerRoom,
     onPitchResolved: (room, swing, result) => {
       try {
         onSwing(toSwingRecord(room, swing, result));

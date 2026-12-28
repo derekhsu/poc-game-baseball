@@ -2,6 +2,7 @@
 import { leaveRoom } from '../socket';
 import { useGameStore } from '../store/useGameStore';
 import ModelLoadStatus from './ModelLoadStatus';
+import SpectatorCount from './SpectatorCount';
 
 /** 雙方已到齊，等兩人的模型都載入完；伺服器送出 game:ready 後自動進入比賽 */
 export default function Loading() {
@@ -12,6 +13,7 @@ export default function Loading() {
       <div style={styles.line}>你：<ModelLoadStatus /></div>
       <div data-testid="opponent-status" style={styles.line}>對手：{opponentLoaded ? '已準備好' : '載入中...'}</div>
       <p style={styles.hint}>雙方都載入完成後會自動開始</p>
+      <SpectatorCount />
       <button type="button" onClick={leaveRoom} style={styles.btn}>離開房間</button>
     </div>
   );

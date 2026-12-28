@@ -5,8 +5,8 @@
 // 各環境的事件由轉接層接過來，見 gameServer.js。
 
 const { createRateLimit } = require('./rateLimit');
+const { safeSend } = require('./safeSend');
 
-const OPEN = 1; // WebSocket.OPEN
 const MAX_MISSED_BEATS = 2; // 連續這麼多次心跳都沒有回應，下一次就中斷
 const CLOSE_TIMEOUT_MS = 2000; // 對方不理會關閉訊號時，等這麼久就直接切斷
 
@@ -52,7 +52,7 @@ function createConnections({ config, onMessage, onLeave, abort = () => {}, log }
 
   const beat = (ws) => {
     // 不用協定層的 ping：瀏覽器的程式看不到，用戶端無從發現自己斷網；也不是每個執行環境都能送
-    if (ws.readyState === OPEN) ws.send('{"type":"heartbeat"}');
+    safeSend(ws, '{"type":"heartbeat"}');
   };
 
   const parse = (raw) => {

@@ -3,6 +3,7 @@ import { Canvas } from '@react-three/fiber';
 import { Suspense, useState } from 'react';
 import { useGameStore } from '../store/useGameStore';
 import { getOpponentSeat } from '../store/scoreSelectors';
+import { getPitcherSeat } from '../watching';
 import BaseballField from '../scene/BaseballField';
 import Ball from '../scene/Ball';
 import BallTrail from '../scene/BallTrail';
@@ -16,10 +17,13 @@ import PitchingUI from '../pitcher/PitchingUI';
 import BattingUI from '../batter/BattingUI';
 import ScoreBoard from './ScoreBoard';
 import ResultBanner from './ResultBanner';
+import SpectatorBar from './SpectatorBar';
+import SpectatorCount from './SpectatorCount';
 
 export default function Game() {
-  const { role, seat, incomingPitch, gameState, batterSwing, activePlay, lastResult } = useGameStore();
+  const { role, isSpectator, inningHalf, incomingPitch, gameState, batterSwing, activePlay, lastResult } = useGameStore();
   const [fieldPlay, setFieldPlay] = useState(null); // 已經切到球場鏡頭的那一次擊球
+  const [view, setView] = useState('pitcher'); // 觀戰者選的視角；玩家的視角由角色決定
 
   // 投來的球：打出去之後計數還在排隊，gameState 仍是 ball_in_flight，要另外排除，否則會同時看到兩顆球
   const showBall = gameState === 'ball_in_flight' && incomingPitch && !activePlay;
@@ -28,10 +32,9 @@ export default function Game() {
   // 結果確定（大字出現）時亮起接到球的守備圈或整片內野
   const caughtBy = isFieldView && lastResult ? activePlay.play.by : null;
 
-  // 由自己的角色與席位推得場上兩個角色各是哪個席位，隊伍顏色跟著席位走
-  const opponentSeat = getOpponentSeat(seat);
-  const pitcherSeat = role === 'pitcher' ? seat : opponentSeat;
-  const batterSeat = role === 'batter' ? seat : opponentSeat;
+  // 由局數推得場上兩個角色各是哪個席位，隊伍顏色跟著席位走；觀戰者沒有席位，也適用
+  const pitcherSeat = getPitcherSeat(inningHalf);
+  const batterSeat = getOpponentSeat(pitcherSeat);
 
   // 投手動畫狀態：切到球場鏡頭時就回到待機，切回來時已經站好
   const pitcherAnim = gameState === 'ball_in_flight' && !isFieldView ? 'pitch' : 'idle';
@@ -43,7 +46,7 @@ export default function Game() {
     <div id="game-canvas" style={{ width: '100vw', height: '100vh', position: 'relative', background: '#1a1a2e' }}>
       <Canvas shadows>
         <Suspense fallback={null}>
-          {isFieldView ? <FieldCamera /> : role === 'pitcher' ? <PitcherCamera /> : <BatterCamera />}
+          {isFieldView ? <FieldCamera /> : (role ?? view) === 'pitcher' ? <PitcherCamera /> : <BatterCamera />}
           <BaseballField />
           <Outfield seat={pitcherSeat} isFieldView={isFieldView} caughtBy={caughtBy} />
 
@@ -89,6 +92,8 @@ export default function Game() {
       <ResultBanner />
       {role === 'pitcher' && <PitchingUI />}
       {role === 'batter' && <BattingUI />}
+      <SpectatorCount style={{ position: 'absolute', top: 16, left: 16, zIndex: 10 }} />
+      {isSpectator && <SpectatorBar view={view} onChangeView={setView} />}
     </div>
   );
 }

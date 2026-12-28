@@ -4,6 +4,8 @@
 
 /** 第 1、2、3… 次重試前的等待時間（毫秒），之後一直用最後一個 */
 export const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000];
+/** 伺服器滿員時的間隔（毫秒）：每次重試都算一次請求，開著不關的分頁不可用完一天的免費額度 */
+export const FULL_RETRY_MS = 60000;
 
 /**
  * 伺服器每 10 秒送一次心跳。這裡每隔 WATCH_MS 看一次「上次檢查後有沒有收到訊息」：
@@ -42,7 +44,7 @@ export function createConnection({ createSocket, onStatus, onOpen, onLost, onMes
     const finish = (reason) => {
       clearInterval(watchTimer);
       current = null;
-      scheduleRetry();
+      scheduleRetry(reason);
       onStatus('offline', reason || (failures > RETRY_DELAYS_MS.length ? 'unreachable' : ''));
       if (opened) onLost(reason);
     };
@@ -79,8 +81,8 @@ export function createConnection({ createSocket, onStatus, onOpen, onLost, onMes
     }, WATCH_MS);
   };
 
-  const scheduleRetry = () => {
-    const delay = RETRY_DELAYS_MS[Math.min(failures, RETRY_DELAYS_MS.length - 1)];
+  const scheduleRetry = (reason) => {
+    const delay = reason === 'server_full' ? FULL_RETRY_MS : RETRY_DELAYS_MS[Math.min(failures, RETRY_DELAYS_MS.length - 1)];
     failures += 1;
     retryTimer = setTimeout(() => {
       retryTimer = null;

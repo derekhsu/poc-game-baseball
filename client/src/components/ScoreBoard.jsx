@@ -1,9 +1,9 @@
 // client/src/components/ScoreBoard.jsx
 import { useGameStore } from '../store/useGameStore';
-import { getMyScore, getOpponentScore } from '../store/scoreSelectors';
+import { TEAM_NAMES, getMyScore, getOpponentScore } from '../store/scoreSelectors';
 
 export default function ScoreBoard() {
-  const { count, score, inningHalf, role, seat } = useGameStore();
+  const { count, score, inningHalf, role, seat, isSpectator } = useGameStore();
   const halfLabel = inningHalf === 'top' ? '▲' : '▼';
 
   return (
@@ -14,11 +14,20 @@ export default function ScoreBoard() {
       <Cell label="S" value={count.strikes} />
       <Cell label="B" value={count.balls} />
       <Divider />
-      {/* 比分以席位為鍵，換局後「你 / 對手」兩欄的數值不對調 */}
-      <Cell label="你" value={getMyScore(score, seat)} />
-      <Cell label="對手" value={getOpponentScore(score, seat)} />
-      <Divider />
-      <Cell label="角色" value={role === 'pitcher' ? '🎯' : '🏏'} highlight />
+      {/* 比分以席位為鍵，換局後兩欄的數值不對調。觀戰者沒有席位，以隊伍稱呼 */}
+      {isSpectator ? (
+        <>
+          <Cell label={TEAM_NAMES.host} value={score.host} />
+          <Cell label={TEAM_NAMES.guest} value={score.guest} />
+        </>
+      ) : (
+        <>
+          <Cell label="你" value={getMyScore(score, seat)} />
+          <Cell label="對手" value={getOpponentScore(score, seat)} />
+          <Divider />
+          <Cell label="角色" value={role === 'pitcher' ? '🎯' : '🏏'} highlight />
+        </>
+      )}
     </div>
   );
 }
