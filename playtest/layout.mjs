@@ -58,11 +58,8 @@ const browser = await K.launch(options);
 await K.run(async () => {
   const host = await browser.open('投手');
   const guest = await browser.open('打者');
-  const { room, watchUrl } = await K.createRoom(host, url, { spectate: true });
-  const overflow = await host.ev(
-    '[document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight]',
-  );
-  check(overflow[0] <= 0 && overflow[1] <= 0, `${W}x${H} 等待畫面沒有超出視窗`);
+  const { room, watchUrl } = await K.createRoom(host, url, { spectate: true, isPublic: true });
+  check(await K.fitsWindow(host), `${W}x${H} 等待畫面沒有超出視窗`);
   await host.shot(`${W}-waiting`);
 
   const watchers = [];

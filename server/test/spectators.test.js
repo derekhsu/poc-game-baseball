@@ -23,7 +23,9 @@ function setup(env = {}) {
       breakSend: false,
       send(raw) {
         if (ws.breakSend) throw new Error('送不出去');
-        ws.sent.push(JSON.parse(raw));
+        const msg = JSON.parse(raw);
+        // 公開房間列表隨時會到，不參與順序的比對；由 roomList.test.js 測試
+        if (msg.type !== 'room:list') ws.sent.push(msg);
       },
       close() { ws.closed += 1; ws.readyState = 2; },
       say: (type, payload = {}) => game.receive(ws, JSON.stringify({ type, ...payload })),

@@ -6,6 +6,7 @@ export const useGameStore = create((set) => ({
   offlineReason: '', // 伺服器主動關閉連線的原因（例如 'server_full'），一般斷線為空字串；文字見 errorText.js
   connectionLost: false, // 比賽或等待對手時連線中斷，大廳要顯示提示；開始下一個動作後清除
   lobbyError: null, // 大廳要顯示的錯誤代碼（room:error 的 error 等），開始下一個動作後清除
+  isRequestingRoom: false, // 已送出建立或加入房間、還沒有回應；期間不可再送，否則第二次會讓人離開剛進去的房間
   modelLoad: { status: 'idle', progress: null, error: null }, // 自己的模型載入狀態，見 modelLoader.js；與單場比賽無關
   opponentLoaded: false, // 等待開始時（gamePhase 為 loading），對手是否已載入完
   roomId: null,
@@ -15,6 +16,8 @@ export const useGameStore = create((set) => ({
   isSpectator: false,   // 用觀戰連結開啟的頁面；role、seat 與 roomId 一律是 null
   watchStatus: 'entering', // 觀戰頁面的狀態或結束的原因，見 watchText.js
   spectating: null,     // 玩家才有：{ enabled, watching, watchId }，這場是否開放觀戰與人數；watchId 只有房主有
+  isPublic: false,      // 等待對手時，自己的房間是否公開在首頁；以伺服器的回應為準
+  publicRooms: null,    // 首頁的公開房間 { waiting, playing, receivedAt }，receivedAt 為收到時的 performance.now()；null 表示還沒收到。與單場比賽無關
   gameState: 'pitcher_turn', // 'pitcher_turn' | 'ball_in_flight'
   count: { strikes: 0, balls: 0, outs: 0 },
   score: { host: 0, guest: 0 }, // 以席位為鍵；「你 / 對手」的對應見 scoreSelectors.js
@@ -27,8 +30,16 @@ export const useGameStore = create((set) => ({
   swingStartedAt: null, // 開始播 batterSwing 的 performance.now()，兩者一起改；收到結果時用來算球何時離棒
   incomingPitch: null,  // { pitchType, targetX, targetY, speed, startedAt }，startedAt 為收到這一球的 performance.now()
 
-  setConnectionStatus: (status, reason = '') => set({ connectionStatus: status, offlineReason: reason }),
+  setConnectionStatus: (status, reason = '') => set({
+    connectionStatus: status,
+    offlineReason: reason,
+    // 沒連上時收不到列表的更新，也等不到回應；重新連上會再收到一份列表
+    ...(status !== 'open' && { publicRooms: null, isRequestingRoom: false }),
+  }),
   setLobbyError: (error) => set({ lobbyError: error }),
+  startRoomRequest: () => set({ isRequestingRoom: true, lobbyError: null, connectionLost: false }),
+  // 有回應了：失敗時傳入錯誤代碼；進入房間時不傳，連同舊的說明一起清掉
+  endRoomRequest: (error = null) => set({ isRequestingRoom: false, lobbyError: error }),
   setModelLoad: (modelLoad) => set({ modelLoad }),
   setOpponentLoaded: (loaded) => set({ opponentLoaded: loaded }),
   setConnectionLost: (lost) => set({ connectionLost: lost }),
@@ -38,6 +49,8 @@ export const useGameStore = create((set) => ({
   startWatching: () => set({ isSpectator: true, roomId: null, role: null, seat: null }),
   setWatchStatus: (status) => set({ watchStatus: status }),
   setSpectating: (spectating) => set({ spectating }),
+  setIsPublic: (isPublic) => set({ isPublic }),
+  setPublicRooms: (publicRooms) => set({ publicRooms }),
   setGameState: (state) => set({ gameState: state }),
   setCount: (count) => set({ count }),
   setScore: (score) => set({ score }),
@@ -56,6 +69,7 @@ export const useGameStore = create((set) => ({
   resetMatch: () => set({
     connectionLost: false,
     lobbyError: null,
+    isRequestingRoom: false,
     gameState: 'pitcher_turn',
     count: { strikes: 0, balls: 0, outs: 0 },
     score: { host: 0, guest: 0 },
@@ -67,6 +81,7 @@ export const useGameStore = create((set) => ({
     batterSwing: null,
     swingStartedAt: null,
     incomingPitch: null,
+    isPublic: false,
     spectating: null, // 開放觀戰時，伺服器會在 game:ready 之後再送一次
   }),
 }));

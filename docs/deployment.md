@@ -136,6 +136,8 @@ curl -f -H "Authorization: Bearer $EXPORT_KEY" https://<你的網址>/swings -o 
 - 不建議調高 `MAX_CONNECTIONS`：一條連線開一整天約 433 次請求，約 230 條就會用完當天的額度。
 - 觀戰結束後，網頁會自己關閉連線；伺服器滿員時，網頁每分鐘才重試一次，都是為了節省額度。
 
+首頁的公開房間列表由伺服器推送（`ROOM_LIST_PUSH_MS`，預設集中 2 秒送一次），送出的訊息不計入請求額度，最多列出 20 間（`MAX_LISTED_ROOMS`）。
+
 ## 下架
 
 先下載揮棒紀錄，刪除後無法復原。

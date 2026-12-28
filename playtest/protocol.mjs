@@ -2,6 +2,7 @@
 // 協定檢查：不開網頁，直接對伺服器送訊息，包含改過的用戶端才送得出的內容。每項約 10 秒。
 //   node playtest/protocol.mjs --part flow      觀戰進場時機、偽造訊息、不洩漏代碼
 //   node playtest/protocol.mjs --part ends      觀戰結束的原因、奇怪的代碼、人數（含等心跳逾時約 30 秒）
+//   node playtest/protocol.mjs --part rooms     公開房間：列表的內容與推送、列表代碼、同時加入
 //   node playtest/protocol.mjs --part limits    每場與全站的觀戰人數上限
 // 本機的 Node.js 伺服器用 --ws ws://localhost:8080。limits 會占滿名額，只能對自己啟動的伺服器執行。
 
@@ -243,7 +244,73 @@ async function testLimits() {
   check(await startMatch(rooms.at(-1)), '觀戰額滿時，玩家仍可開賽');
 }
 
-const PARTS = { flow: testFlow, ends: testEnds, limits: testLimits };
+async function testRooms() {
+  const open = async (types) => {
+    const host = await connect('房主');
+    host.send('room:create');
+    const { roomId } = await host.wait('room:created');
+    for (const type of types) host.send({ type, enabled: true });
+    await sleep(150);
+    return { host, roomId, watchId: host.last('room:spectating')?.watchId };
+  };
+  const PUSHED = 2500; // server/config.js 的 ROOM_LIST_PUSH_MS 加上傳送的時間
+  const visitor = await connect('訪客');
+  await visitor.wait('room:list');
+  const lists = () => visitor.all('room:list').length;
+  const { waiting, playing } = visitor.last('room:list');
+  check(!waiting.length && !playing.length, '剛連上就收到列表，目前沒有房間');
+
+  const secret = await open(['room:set_spectating']);
+  const hidden = await open([]);
+  await sleep(PUSHED);
+  check(lists() === 1, '私人房間與只開放觀戰的房間，都不會觸發推送');
+
+  const shown = await open(['room:set_public', 'room:set_spectating']);
+  const extra = await open(['room:set_public']);
+  await sleep(PUSHED);
+  const [first] = visitor.last('room:list').waiting;
+  check(lists() === 2 && visitor.last('room:list').waiting.length === 2, '兩間接連公開，集中成一次推送');
+  check(!shown.host.log.some((m) => m.type === 'room:list' && m.waiting.length), '在房間裡等待的人不會收到列表');
+  extra.host.send({ type: 'room:set_public', enabled: false });
+  await sleep(PUSHED);
+  check(visitor.last('room:list').waiting.length === 1, '取消公開後從列表移除');
+
+  const rivals = [await connect('對手甲'), await connect('對手乙')];
+  for (const rival of rivals) rival.send({ type: 'room:join_public', listId: first.listId });
+  await sleep(300);
+  const joined = rivals.filter((r) => r.last('room:loading'));
+  const failed = rivals.filter((r) => r.last('room:error')?.error === 'public_room_gone');
+  check(joined.length === 1 && failed.length === 1, '兩人同時加入，一人進場、一人得知已經有人加入');
+  check(failed[0]?.last('room:list').waiting.length === 0, '沒加入成功的人立刻收到新的列表');
+
+  for (const client of [shown.host, joined[0]]) client.send('player:loaded');
+  await joined[0].wait('game:ready');
+  await sleep(PUSHED);
+  const live = visitor.last('room:list').playing;
+  check(live.length === 1 && live[0].watchId === shown.watchId && live[0].watching === 0, '開賽後列為可以觀戰');
+  const watcher = await watch(live[0].watchId);
+  check(stateOf(watcher)?.state === 'pitcher_turn', '以列表中的代碼進場觀戰');
+  await sleep(PUSHED);
+  check(visitor.last('room:list').playing[0].watching === 1, '觀看人數更新');
+
+  const odd = [null, 1, {}, '', first.listId, secret.roomId, hidden.roomId];
+  for (const listId of odd) visitor.send({ type: 'room:join_public', listId });
+  await sleep(300);
+  check(visitor.all('room:error').length === odd.length && visitor.isOpen(), '失效與奇怪的列表代碼都無法加入');
+
+  for (const client of [visitor, watcher, ...rivals]) {
+    const leaked = [secret, hidden, shown, extra].some(({ roomId }) => client.raw.includes(roomId));
+    check(!leaked && !client.raw.includes(secret.watchId), `${client.name} 收到的訊息沒有房間代碼與未公開的觀戰代碼`);
+  }
+  const before = lists();
+  shown.host.close();
+  await sleep(PUSHED);
+  check(lists() === before + 1 && !visitor.last('room:list').playing.length, '房主離開後從列表移除');
+  await joined[0].wait('opponent:disconnected');
+  check(joined[0].log.at(-1).type === 'room:list', '對手離開後回到首頁的人收到列表');
+}
+
+const PARTS = { rooms: testRooms, flow: testFlow, ends: testEnds, limits: testLimits };
 await run(
   async () => {
     if (!PARTS[options.part]) throw new Error(`--part 只能是 ${Object.keys(PARTS).join('、')}`);

@@ -1,15 +1,17 @@
 // client/src/components/Lobby.jsx
 import { useEffect, useState } from 'react';
-import { connect, send } from '../socket';
+import { connect, requestRoom } from '../socket';
 import { useGameStore } from '../store/useGameStore';
 import { loadPlayerModels } from '../scene/playerAssets';
 import { getErrorText } from './errorText';
 import ConnectionStatus from './ConnectionStatus';
 import ModelLoadStatus from './ModelLoadStatus';
+import PublicControl from './PublicControl';
+import PublicRoomList from './PublicRoomList';
 import SpectatingControl from './SpectatingControl';
 
 export default function Lobby() {
-  const { roomId, gamePhase, connectionStatus, connectionLost, setConnectionLost, lobbyError, setLobbyError } = useGameStore();
+  const { roomId, gamePhase, connectionStatus, connectionLost, lobbyError, isRequestingRoom } = useGameStore();
   const [joinId, setJoinId] = useState('');
   const [isCopied, setIsCopied] = useState(false);
   const shareUrl = roomId ? `${window.location.origin}?room=${roomId}` : '';
@@ -20,21 +22,15 @@ export default function Lobby() {
     loadPlayerModels(); // 先載入模型，縮短對手加入後的等待
   }, []);
 
-  const isOnline = connectionStatus === 'open';
-  const canJoin = isOnline && joinId.trim() !== '';
+  const canCreate = connectionStatus === 'open' && !isRequestingRoom;
+  const canJoin = canCreate && joinId.trim() !== '';
 
-  const clearNotices = () => {
-    setConnectionLost(false);
-    setLobbyError(null);
-  };
   const handleCreate = () => {
-    clearNotices();
     setIsCopied(false);
-    send('room:create');
+    requestRoom('room:create');
   };
   const handleJoin = () => {
-    clearNotices();
-    send('room:join', { roomId: joinId.trim().toUpperCase() });
+    requestRoom('room:join', { roomId: joinId.trim().toUpperCase() });
   };
   const handleCopy = () => {
     navigator.clipboard.writeText(shareUrl);
@@ -50,7 +46,10 @@ export default function Lobby() {
         <code style={styles.url}>{shareUrl}</code>
         <button onClick={handleCopy} style={styles.btn}>{isCopied ? '已複製邀請連結' : '複製邀請連結'}</button>
         <p style={styles.hint}>等待對手加入...</p>
-        <SpectatingControl />
+        <div style={styles.columns}>
+          <PublicControl />
+          <SpectatingControl />
+        </div>
         <ModelLoadStatus />
       </div>
     );
@@ -59,19 +58,26 @@ export default function Lobby() {
   return (
     <div style={styles.container}>
       <h1 style={styles.title}>⚾ Baseball 1v1</h1>
-      {connectionLost && <p role="alert" style={styles.lost}>與伺服器的連線已中斷，已回到大廳</p>}
-      {lobbyError && <p role="alert" style={styles.lost}>{getErrorText(lobbyError)}</p>}
+      <div style={styles.notices}>
+        {connectionLost && <p role="alert" style={styles.lost}>與伺服器的連線已中斷，已回到大廳</p>}
+        {lobbyError && <p role="alert" style={styles.lost}>{getErrorText(lobbyError)}</p>}
+      </div>
       <ConnectionStatus />
-      <button onClick={handleCreate} disabled={!isOnline} style={getBtnStyle(isOnline)}>建立房間（擔任投手）</button>
-      <div style={styles.divider} />
-      <input
-        value={joinId}
-        onChange={(e) => setJoinId(e.target.value.toUpperCase())}
-        placeholder="輸入房間代碼"
-        style={styles.input}
-        maxLength={6}
-      />
-      <button onClick={handleJoin} disabled={!canJoin} style={getBtnStyle(canJoin)}>加入房間（擔任打者）</button>
+      <div style={{ ...styles.columns, gap: 40 }}>
+        <div style={styles.actions}>
+          <button onClick={handleCreate} disabled={!canCreate} style={getBtnStyle(canCreate)}>建立房間（擔任投手）</button>
+          <div style={styles.divider} />
+          <input
+            value={joinId}
+            onChange={(e) => setJoinId(e.target.value.toUpperCase())}
+            placeholder="輸入房間代碼"
+            style={styles.input}
+            maxLength={6}
+          />
+          <button onClick={handleJoin} disabled={!canJoin} style={getBtnStyle(canJoin)}>加入房間（擔任打者）</button>
+        </div>
+        <PublicRoomList />
+      </div>
       <ModelLoadStatus />
       <p style={styles.privacy}>測試期間會匿名記錄揮棒數據，用來調整難度；不記錄能識別你的資料。</p>
     </div>
@@ -81,12 +87,17 @@ export default function Lobby() {
 const getBtnStyle = (enabled) => (enabled ? styles.btn : { ...styles.btn, opacity: 0.4, cursor: 'not-allowed' });
 
 const styles = {
-  container: { display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100vh', gap: 14, fontFamily: 'sans-serif', background: '#1a1a2e', color: '#fff' },
+  // safe：放不下時由上往下排並可以捲動，不會把標題與按鈕擠出畫面
+  container: { display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'safe center', height: '100vh', overflowY: 'auto', gap: 14, fontFamily: 'sans-serif', background: '#1a1a2e', color: '#fff' },
+  columns: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 14 },
+  actions: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 },
   title: { fontSize: 36, marginBottom: 8 },
   btn: { padding: '12px 28px', fontSize: 16, cursor: 'pointer', borderRadius: 8, border: 'none', background: '#e94560', color: '#fff', fontWeight: 'bold', minWidth: 220 },
   input: { padding: '10px 16px', fontSize: 20, borderRadius: 8, border: '2px solid #e94560', background: '#16213e', color: '#fff', textTransform: 'uppercase', textAlign: 'center', letterSpacing: 6, width: 220 },
   url: { background: '#16213e', padding: '8px 12px', borderRadius: 6, fontSize: 12, wordBreak: 'break-all', maxWidth: 360 },
-  lost: { background: '#ff6b6b22', border: '1px solid #ff6b6b', borderRadius: 8, padding: '10px 16px', fontWeight: 'bold' },
+  // 固定保留兩則的高度：提示出現或消失時，下面的按鈕與列表不會移位，才不會按到別間
+  notices: { display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, height: 72, flexShrink: 0 },
+  lost: { background: '#ff6b6b22', border: '1px solid #ff6b6b', borderRadius: 8, padding: '6px 16px', fontSize: 14, lineHeight: '20px', fontWeight: 'bold' },
   label: { fontSize: 14, fontWeight: 'bold' },
   hint: { color: '#aaa', marginTop: 4 },
   privacy: { color: '#888', fontSize: 12 },

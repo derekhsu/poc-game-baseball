@@ -10,6 +10,8 @@ const DEFAULTS = {
   // 觀戰人數，含在 MAX_CONNECTIONS 內：全站上限保留大部分的連線給玩家
   MAX_SPECTATORS_PER_ROOM: 10,
   MAX_SPECTATORS: 40,
+  MAX_LISTED_ROOMS: 20, // 首頁的公開房間列表最多幾筆，等待對手的優先
+  ROOM_LIST_PUSH_MS: 2000, // 列表有變動時，集中這麼久再推送
   MAX_MESSAGE_BYTES: 4096, // 單則訊息；正常的訊息不到 200 位元組
   MESSAGES_PER_SEC: 20, // 單一連線長時間平均的訊息數；正常比賽一秒不到一則
   MESSAGE_BURST: 60, // 短時間內可以超出的量，連點按鈕不會碰到
@@ -39,6 +41,8 @@ function readConfig(env) {
     maxRooms: readPositiveInt(env, 'MAX_ROOMS'),
     maxSpectatorsPerRoom: readPositiveInt(env, 'MAX_SPECTATORS_PER_ROOM'),
     maxSpectators: readPositiveInt(env, 'MAX_SPECTATORS'),
+    maxListedRooms: readPositiveInt(env, 'MAX_LISTED_ROOMS'),
+    roomListPushMs: readPositiveInt(env, 'ROOM_LIST_PUSH_MS'),
     maxMessageBytes: readPositiveInt(env, 'MAX_MESSAGE_BYTES'),
     messagesPerSec: readPositiveInt(env, 'MESSAGES_PER_SEC'),
     messageBurst: readPositiveInt(env, 'MESSAGE_BURST'),

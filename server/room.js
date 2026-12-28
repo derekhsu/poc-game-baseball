@@ -24,6 +24,9 @@ function createRoom(pitcherWs) {
     // 存成明確的資料而不從 room.batter._seat 推導，因為玩家斷線後 room.batter 可能是 null。
     battingSeat: 'guest',
     watchId: null, // 觀戰代碼，與房間代碼不同；null 表示沒有開放觀戰
+    isPublic: false, // 是否公開在首頁；開賽後不變，用來列出可以觀戰的比賽
+    listId: null, // 列表代碼，從首頁加入時使用；只有公開而且等待對手時才有，見 publicRooms.js
+    createdAt: Date.now(), // 用來算等了多久
     spectators: new Set(), // 觀戰者的連線，進出見 spectators.js
   };
   rooms.set(id, room);
@@ -52,12 +55,18 @@ function joinRoom(roomId, batterWs) {
   batterWs._roomId = roomId;
   batterWs._role = 'batter';
   batterWs._seat = 'guest';
+  room.listId = null;
   room.state = 'loading'; // 雙方都載入完才由 messageHandler.js 改成 pitcher_turn
   return { room };
 }
 
 function countRooms() {
   return rooms.size;
+}
+
+/** 所有房間，依建立的順序 */
+function getRooms() {
+  return [...rooms.values()];
 }
 
 function clearRooms() {
@@ -72,6 +81,12 @@ function getRoom(roomId) {
 function findRoomByWatchId(watchId) {
   if (typeof watchId !== 'string') return undefined;
   return [...rooms.values()].find((room) => room.watchId === watchId);
+}
+
+// 不在列表上的房間 listId 是 null，理由同上
+function findRoomByListId(listId) {
+  if (typeof listId !== 'string') return undefined;
+  return [...rooms.values()].find((room) => room.listId === listId);
 }
 
 /** 全站的觀戰人數 */
@@ -118,6 +133,6 @@ function sendTo(ws, type, payload = {}) {
 }
 
 module.exports = {
-  createRoom, countRooms, clearRooms, getJoinError, joinRoom, getRoom, getRoomByWs, removePlayer,
-  findRoomByWatchId, countSpectators, broadcast, sendToSpectators, sendTo,
+  createRoom, countRooms, getRooms, clearRooms, getJoinError, joinRoom, getRoom, getRoomByWs, removePlayer,
+  findRoomByWatchId, findRoomByListId, countSpectators, broadcast, sendToSpectators, sendTo,
 };

@@ -138,6 +138,9 @@ function createConnections({ config, onMessage, onLeave, abort = () => {}, log }
       for (const ws of sockets) closeSoon(ws, CLOSE.shutdown);
     },
 
+    /** 使用中的連線 */
+    sockets: () => active.keys(),
+
     get size() {
       return active.size;
     },

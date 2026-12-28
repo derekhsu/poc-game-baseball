@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const KEY = 'local-test-key';
-const VARS = { EXPORT_KEY: KEY, HEARTBEAT_MS: 300, MAX_CONNECTIONS: 6, MAX_ROOMS: 2, MESSAGE_BURST: 30, SWING_LOG_MAX_ROWS: 3 };
+const VARS = { EXPORT_KEY: KEY, HEARTBEAT_MS: 300, MAX_CONNECTIONS: 6, MAX_ROOMS: 2, MESSAGE_BURST: 30, ROOM_LIST_PUSH_MS: 100, SWING_LOG_MAX_ROWS: 3 };
 const PITCH = { pitchType: 'fastball', targetX: 0, targetY: 0, speed: 0.5 };
 
 const getFreePort = () => new Promise((resolve) => {
@@ -60,6 +60,7 @@ describe('Cloudflare 本機模擬', { timeout: 60000 }, () => {
     const waiters = [];
     const client = {
       ws,
+      lists: [], // 公開房間列表隨時會到，另外收著，不參與順序的比對
       send: (type, payload = {}) => ws.send(JSON.stringify({ type, ...payload })),
       next: () => (queue.length > 0 ? Promise.resolve(queue.shift()) : new Promise((res) => { waiters.push(res); })),
       closed: new Promise((res) => { ws.onclose = ({ code, reason }) => res({ code, reason }); }),
@@ -70,7 +71,8 @@ describe('Cloudflare 本機模擬', { timeout: 60000 }, () => {
       if (msg.type === 'heartbeat') {
         if (replies) ws.send(data);
         resolve(client);
-      } else if (waiters.length > 0) waiters.shift()(msg);
+      } else if (msg.type === 'room:list') client.lists.push(msg);
+      else if (waiters.length > 0) waiters.shift()(msg);
       else queue.push(msg);
     };
     client.closed.then(reject);
@@ -179,6 +181,29 @@ describe('Cloudflare 本機模擬', { timeout: 60000 }, () => {
     assert.equal((await guest.next()).watching, 0);
     host.send('pitch:throw', PITCH);
     assert.equal((await guest.next()).type, 'pitch:incoming');
+    await closeAll();
+  });
+
+  it('公開房間推送給在首頁的人，以列表代碼加入', async () => {
+    const [host, guest] = await Promise.all([connect(), connect()]);
+    const listed = async (count) => {
+      const deadline = Date.now() + 3000;
+      while (guest.lists.at(-1)?.waiting.length !== count) {
+        assert.ok(Date.now() < deadline, `沒有收到 ${count} 間公開房間`);
+        await new Promise((resolve) => { setTimeout(resolve, 10); });
+      }
+      return guest.lists.at(-1).waiting;
+    };
+    await listed(0);
+    host.send('room:create');
+    const { roomId } = await host.next();
+    host.send('room:set_public', { enabled: true });
+    assert.deepEqual(await host.next(), { type: 'room:public', enabled: true });
+    const [{ listId, waitedSec }] = await listed(1);
+    assert.ok(waitedSec >= 0 && waitedSec < 5);
+    assert.ok(!JSON.stringify(guest.lists).includes(roomId));
+    guest.send('room:join_public', { listId });
+    assert.equal((await guest.next()).type, 'room:loading');
     await closeAll();
   });
 

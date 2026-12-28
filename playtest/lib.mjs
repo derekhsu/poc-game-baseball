@@ -296,18 +296,26 @@ export async function cover(browser, page) {
 }
 
 /**
- * 可以切斷資料的 TCP 代理。stall() 之後兩個方向都不再轉送，也不送出關閉訊號，與拔掉網路線的情況相同。
+ * 可以切斷或延遲資料的 TCP 代理。stall() 之後兩個方向都不再轉送，也不送出關閉訊號，與拔掉網路線的情況相同；
+ * setDelay(ms) 之後的資料單程晚 ms 毫秒送達，順序不變。
  * @param {number} listen 代理的連接埠
  * @param {number} to 伺服器的連接埠
  */
 export async function startProxy(listen, to) {
   const pairs = new Set();
   let stalled = false;
+  let delay = 0;
   const server = net.createServer((near) => {
     const far = net.connect(to, 'localhost');
     const pair = { near, far, dead: false };
     pairs.add(pair);
-    const forward = (from, dest) => from.on('data', (data) => !pair.dead && !stalled && dest.write(data));
+    const forward = (from, dest) => {
+      let dueAt = 0; // 延遲改小時，後面的資料也不可超前
+      from.on('data', (data) => {
+        dueAt = Math.max(dueAt, performance.now() + delay);
+        setTimeout(() => !pair.dead && !stalled && !dest.destroyed && dest.write(data), dueAt - performance.now());
+      });
+    };
     forward(near, far);
     forward(far, near);
     for (const side of [near, far]) {
@@ -322,6 +330,9 @@ export async function startProxy(listen, to) {
   });
   await new Promise((done, fail) => server.once('error', fail).listen(listen, done));
   return {
+    setDelay(ms) {
+      delay = ms;
+    },
     stall() {
       stalled = true;
       for (const pair of pairs) pair.dead = true;
@@ -338,19 +349,43 @@ export async function startProxy(listen, to) {
 
 // ---- 遊戲操作 ----
 
-/** 建立房間，回傳 { room, watchUrl }；spectate 為 true 時開放觀戰 */
-export async function createRoom(page, url, { spectate = false } = {}) {
+/** 大廳與等待畫面的內容有沒有放進視窗：外層放不下時會捲動，所以量它的內容高度 */
+export const fitsWindow = (page) =>
+  page.ev(`(() => {
+    const el = document.getElementById('root').firstElementChild;
+    return el.scrollWidth <= innerWidth && el.scrollHeight <= innerHeight;
+  })()`);
+
+/** 建立房間，回傳 { room, watchUrl }；spectate 為 true 時開放觀戰，isPublic 為 true 時公開在首頁 */
+export async function createRoom(page, url, { spectate = false, isPublic = false } = {}) {
   await page.go(url);
   await page.has('球員模型已載入', 60000);
   await page.has('已連上伺服器');
   await page.press('建立房間');
   await page.has('房間代碼：');
   const room = (await page.text()).match(/房間代碼：[\s|]*([A-Z0-9_-]{6})/)[1];
+  if (isPublic) {
+    await page.press('公開房間');
+    await page.has('已顯示在首頁');
+  }
   if (!spectate) return { room, watchUrl: null };
   await page.press('開放觀戰');
   await page.has('給觀眾的觀戰連結');
   return { room, watchUrl: await page.ev(`[...document.querySelectorAll('code')].at(-1).textContent`) };
 }
+
+/** 首頁公開房間列表中，第 row 列（從 0 起算）按鈕中央的畫面座標；要先捲動到看得到 */
+export async function publicRoomPoint(page, row) {
+  const point = await page.ev(`(() => {
+    const r = document.querySelectorAll('[data-testid="public-rooms"] li')[${row}]?.querySelector('button').getBoundingClientRect();
+    return r && [r.x + r.width / 2, r.y + r.height / 2];
+  })()`);
+  if (!point) throw new Error(`${page.name} 的公開房間沒有第 ${row} 列`);
+  return point;
+}
+
+/** 以真實滑鼠按首頁第 row 列（從 0 起算）的「加入」或「觀戰」。page.press('加入') 會按到「加入房間」 */
+export const joinPublic = async (page, row) => page.click(...(await publicRoomPoint(page, row)));
 
 export const joinRoom = (page, url, room) => page.go(`${url}?room=${encodeURIComponent(room)}`);
 

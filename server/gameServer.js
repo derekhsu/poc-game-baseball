@@ -5,6 +5,7 @@
 const { createConnections } = require('./connections');
 const { createLimitedLog } = require('./limitedLog');
 const { configure, handleMessage, handleDisconnect } = require('./messageHandler');
+const { createRoomListPusher } = require('./publicRooms');
 const { clearRooms } = require('./room');
 const { toSwingRecord } = require('./swingRecord');
 
@@ -31,12 +32,30 @@ function createGameServer({ config, onSwing = () => {}, abort, log = createLimit
     },
   });
 
-  const connections = createConnections({ config, onMessage: handleMessage, onLeave: handleDisconnect, abort, log });
+  const connections = createConnections({
+    config,
+    onMessage(ws, msg) {
+      handleMessage(ws, msg);
+      roomList.sync(); // 每則訊息後都比對，會影響列表的動作才不必逐一記得通知
+    },
+    onLeave(ws) {
+      handleDisconnect(ws);
+      roomList.sync();
+    },
+    abort,
+    log,
+  });
+  const roomList = createRoomListPusher({
+    getSockets: connections.sockets,
+    maxListed: config.maxListedRooms,
+    pushMs: config.roomListPushMs,
+  });
   let heartbeat = null;
 
   return {
     accept(ws) {
       connections.accept(ws);
+      roomList.sync();
       heartbeat ??= setInterval(() => {
         connections.checkAll();
         if (connections.size > 0) return;
@@ -52,6 +71,7 @@ function createGameServer({ config, onSwing = () => {}, abort, log = createLimit
     close() {
       clearInterval(heartbeat);
       heartbeat = null;
+      roomList.stop();
       connections.closeAll();
     },
   };

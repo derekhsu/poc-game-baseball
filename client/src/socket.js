@@ -6,6 +6,7 @@ import { getBatterSwing } from './components/resultText';
 import { getContactDelay } from './scene/pitchTiming';
 import { loadPlayerModels } from './scene/playerAssets';
 import { getServerUrl } from './serverUrl';
+import { createTitleNotice } from './titleNotice';
 import { createWatching, getNextRole, readWatchId } from './watching';
 
 const WS_URL = getServerUrl(import.meta.env.VITE_WS_URL, window.location);
@@ -56,7 +57,12 @@ export function restartWatching() {
   connect();
 }
 
-document.addEventListener('visibilitychange', () => watching?.visibilityChanged(document.hidden, performance.now()));
+const titleNotice = createTitleNotice(document);
+
+document.addEventListener('visibilitychange', () => {
+  titleNotice.visibilityChanged();
+  watching?.visibilityChanged(document.hidden, performance.now());
+});
 
 function handleOpen() {
   // 載入狀態記在伺服器的連線上，每次重新連線都要再回報
@@ -94,6 +100,7 @@ export function leaveRoom() {
 // 房間已經不在：清掉這一場的所有狀態，回到大廳
 function returnToLobby() {
   const store = useGameStore.getState();
+  titleNotice.clear();
   cancelResultHold();
   store.resetMatch();
   store.setRoom(null, null);
@@ -109,7 +116,7 @@ function cancelResultHold() {
 
 function joinFromShareLink() {
   if (!pendingJoinId) return;
-  send('room:join', { roomId: pendingJoinId });
+  requestRoom('room:join', { roomId: pendingJoinId });
   pendingJoinId = null;
   // 代碼用過就從網址移除，之後重新整理（例如「再來一局」）才不會又去加入已結束的房間
   const url = new URL(window.location.href);
@@ -137,22 +144,31 @@ export function send(type, payload = {}) {
   connection.send({ type, ...payload });
 }
 
+/** 送出建立或加入房間。收到回應或斷線之前，大廳的按鈕都停用 */
+export function requestRoom(type, payload) {
+  useGameStore.getState().startRoomRequest();
+  send(type, payload);
+}
+
 function handleServerMessage(msg) {
   const store = useGameStore.getState();
+  titleNotice.received(msg.type, store.gamePhase);
 
   switch (msg.type) {
     case 'room:created':
-      store.setLobbyError(null);
+      store.endRoomRequest();
       store.setRoom(msg.roomId, msg.role);
       store.setSeat(msg.seat);
       store.setSpectating(null); // 每個房間都從關閉開始
+      store.setIsPublic(false);
       store.setGamePhase('waiting');
       break;
     case 'room:error':
-      store.setLobbyError(msg.error);
+      store.endRoomRequest(msg.error);
       break;
     case 'room:loading':
       // 雙方到齊，但還有人沒載入完；之後每次狀態改變都會再收到，全部載入完才是 game:ready
+      store.endRoomRequest();
       store.setRoom(store.roomId, msg.role);
       store.setSeat(msg.seat);
       store.setOpponentLoaded(msg.opponentLoaded);
@@ -166,6 +182,12 @@ function handleServerMessage(msg) {
       cancelResultHold();
       store.resetMatch();
       store.setGamePhase('playing');
+      break;
+    case 'room:public':
+      store.setIsPublic(msg.enabled);
+      break;
+    case 'room:list':
+      store.setPublicRooms({ waiting: msg.waiting, playing: msg.playing, receivedAt: performance.now() });
       break;
     case 'room:spectating':
       store.setSpectating({ enabled: msg.enabled, watching: msg.watching, watchId: msg.watchId ?? null });
@@ -225,9 +247,11 @@ function handleServerMessage(msg) {
       else store.setGamePhase('game_over');
       break;
     case 'opponent:disconnected':
+      titleNotice.clear();
       cancelResultHold(); // 要在 alert 之前：提示關閉後，到期的計時器會先執行
       alert('對手已斷線');
       store.setSpectating(null); // 屬於已刪除的房間
+      store.setIsPublic(false);
       store.setGamePhase('lobby');
       break;
   }

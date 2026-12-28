@@ -140,6 +140,7 @@ function connectClient(url, name) {
         ws.send(raw.toString()); // 和真正的用戶端一樣回覆；心跳隨時會到，不參與訊息順序的比對
         return;
       }
+      if (msg.type === 'room:list') return; // 在首頁時隨時會到，不參與順序的比對；由 roomList.test.js 測試
       const waiter = waiters.shift();
       if (!waiter) {
         queue.push(msg);

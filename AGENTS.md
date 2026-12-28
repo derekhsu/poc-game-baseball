@@ -20,6 +20,7 @@ server/                 遊戲伺服器（CommonJS）；除了 index.js 與 swin
   messageHandler.js     訊息分派（handleMessage）、換局與結束判定、斷線處理
   room.js               房間的建立與加入、玩家離開（刪除房間），broadcast（含觀戰者）與 sendTo
   spectators.js         觀戰的開關、進出、快照與人數通知
+  publicRooms.js        公開房間的開關、首頁列表的內容與推送
   safeSend.js           送出訊息；失敗時不丟例外，改為要求關閉那條連線
   gameEngine.js         純函式：initialCount（初始計數）、isValidPitch（投球檢查）、resolveAtBat（判定）、applyResult（計數）、determineWinner（勝負）
   battedBall.js         純函式：擊球方向、仰角、初速，落點與守備判定
@@ -36,12 +37,16 @@ client/                 Vite + React 19（ESM）
   src/modelLoader.js    下載檔案的進度、停滯逾時與重試（不碰 DOM 與 three.js）
   src/socket.js         分享連結自動加入、離開頁面時關閉連線，伺服器訊息 → store
   src/resultHold.js     判定後的停留（球飛行與大字）與訊息排隊（不碰 DOM 與 WebSocket）
+  src/titleNotice.js    房主的分頁在背景時有人加入，改分頁標題提醒
   src/watching.js       觀戰端的流程：進場、快照、斷線後回來與結束（不碰 DOM 與 WebSocket）
   src/store/            zustand 全域狀態（useGameStore）
   src/store/scoreSelectors.js  純函式：席位 → 「你 / 對手」的分數與勝負
   src/components/       Lobby / Loading（等雙方載入）/ Game / GameOver / ScoreBoard / ResultBanner / ConnectionStatus
+                        公開房間：PublicControl（房主的開關）/ PublicRoomList（首頁的列表）
                         觀戰：SpectatingControl（房主的開關）/ SpectatorCount（玩家看到的人數）/ Watch / SpectatorBar
   src/components/watchText.js   純函式：觀戰頁面的狀態與結束原因 → 中文說明
+  src/components/roomRows.js    純函式：公開房間列表的各列，游標在列表內時維持順序
+  src/components/waitedText.js  純函式：等了多久 → 中文說明
   src/components/errorText.js   純函式：錯誤代碼 → 中文說明
   src/components/resultText.js  純函式：判定結果 → 大字、顏色與揮棒動畫
   src/pitcher/          投手 UI、棒球虛影（AimBall）與 usePitching（自由選落點 → 球種 → 力量條）
@@ -124,15 +129,19 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 | C→S | `room:create` | — |
 | C→S | `room:join` | `roomId` |
 | C→S | `room:set_spectating` | `enabled`（只有房主在 `waiting` 時有效） |
+| C→S | `room:set_public` | `enabled`（只有房主在 `waiting` 時有效） |
+| C→S | `room:join_public` | `listId`（列表代碼，從首頁的公開房間加入） |
 | C→S | `room:spectate` | `watchId`（進場；斷線後回來或更新快照時可重複送） |
 | C→S | `pitch:throw` | `pitchType`, `targetX`, `targetY`, `speed` |
 | C→S | `swing:attempt` | `timing`, `directionX`, `directionY`, `power` |
 | C→S | `pitch:no_swing` | — |
 | S→C | `heartbeat` / `pong` | — |
 | S→C | `room:created` | `roomId`, `role`, `seat`（固定為 `host`） |
-| S→C | `room:error` | `error`（`room_not_found` / `room_full` / `room_limit`） |
+| S→C | `room:error` | `error`（`room_not_found` / `room_full` / `room_limit` / `public_room_gone`） |
 | S→C | `room:loading` | `role`, `seat`, `opponentLoaded`（雙方到齊但有人還沒載入完） |
 | S→C | `game:ready` | `role`, `seat`（各自收到自己的席位；雙方都載入完才送，收到就開始） |
+| S→C | `room:public` | `enabled`；只送房主，回應 `room:set_public` |
+| S→C | `room:list` | `waiting`（`[{ listId, waitedSec }]`）, `playing`（`[{ watchId, watching }]`）；只送不在房間也沒在觀戰的人，隨時會到；剛連上就會收到，所以用連結進來的人也會先收到一次 |
 | S→C | `room:spectating` | `enabled`, `watching`（人數）, `watchId`（只給房主）；只送玩家，沒開放過就不送 |
 | S→C | `spectate:state` | `state`, `half`, `count`（`{ strikes, balls, outs }`）, `score`, `winner`；只送觀戰者 |
 | S→C | `spectate:error` | `error`（`spectate_not_found` / `spectate_full` / `already_playing`） |
@@ -198,8 +207,13 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 - **線上版只能有一個 Durable Object，也不可改用休眠版的 WebSocket**（`ctx.acceptWebSocket`），房間在記憶體裡，休眠後會消失。沒有人連線時要停掉心跳計時器，否則會一直佔用免費額度。更新版本會中斷進行中的比賽。
 - **揮棒紀錄是匿名的**：不可加入 IP、User-Agent、房間代碼。Cloudflare 免費方案每天只能寫 100,000 列，超過會讓整個伺服器當天無法啟動，所以 `SWING_LOG_MAX_ROWS` 是總筆數上限，不可調到接近這個數字。Node.js 伺服器要設定 `SWING_LOG_FILE` 才會寫檔。
 - **自己的連線中斷時回到大廳並顯示提示**（store 的 `connectionLost`），等待對手與比賽中都一樣；結束畫面保留結果，但最後一球的大字停留中斷線會直接回大廳。只有連上後意外中斷才算，連不上、主動關閉與舊連線遲到的事件都不算。大廳依 `connectionStatus` 停用按鈕，自動重試間隔在 `connection.js` 的 `RETRY_DELAYS_MS`；伺服器滿員時改為一分鐘（`FULL_RETRY_MS`），每次重試都會用掉免費額度，不可縮短。`send` 在沒連上時會直接丟掉訊息，新增操作時要確定斷線後不會停在等待畫面。
-- **觀戰者不是玩家。** 伺服器只記在 `room.spectators` 與連線的 `_watching`，不可設定 `_roomId`、`_role`、`_seat`，否則離線時會刪除房間。用戶端的 `role`、`seat`、`roomId` 一律是 `null`；場上的席位由局數推算（`getPitcherSeat`），換局用 `getNextRole`，不可寫成「不是投手就變成投手」。觀戰代碼與房間代碼不同，只給房主；觀戰者不可收到房間代碼。
+- **觀戰者不是玩家。** 伺服器只記在 `room.spectators` 與連線的 `_watching`，不可設定 `_roomId`、`_role`、`_seat`，否則離線時會刪除房間。用戶端的 `role`、`seat`、`roomId` 一律是 `null`；場上的席位由局數推算（`getPitcherSeat`），換局用 `getNextRole`，不可寫成「不是投手就變成投手」。觀戰代碼與房間代碼不同，只給房主，以及同時公開時的首頁列表；觀戰者不可收到房間代碼。
 - **送訊息一律經過 `safeSend`。** 直接呼叫 `ws.send` 丟出的例外會被算在「正在處理的那則訊息」上，踢掉無辜的玩家。`broadcast` 永遠先送玩家，再送觀戰者。
+- **公開房間的列表不可洩漏房間代碼，也不可讓人推測私人房間存在。** 加入用 `listId`：每次公開換一組，取消公開或有人加入就清成 `null`。加入失敗一律是 `public_room_gone`，不說明是哪一種。只有 `isPublic` 而且等待對手的，或 `isPublic` 而且開放觀戰、還沒打完的房間會列出。
+- **列表由伺服器推送，用戶端不可輪詢**（`publicRooms.js` 的 `createRoomListPusher`）。`gameServer.js` 在連線、離開與每則訊息處理後呼叫 `sync` 比對，所以新增會影響列表的動作時不必另外通知；要列出新的欄位時，比對用的 `key` 也要加。剛到首頁的人立刻收到，其他人集中 `ROOM_LIST_PUSH_MS` 後才送；等待時間變長不算變動，由用戶端以 `receivedAt` 往上加。計時器只在有變動等著送時存在。測試若依序比對收到的訊息，要先把 `room:list` 分開。
+- **游標在公開房間列表內時，各列的順序與位置不變**（`roomRows.js`），否則更新的瞬間會按到別間：已不在的房間原地停用，新房間等游標離開才出現。大廳的提示也放在固定高度的區塊，出現時不可推動按鈕與列表。
+- **建立或加入房間一律用 `socket.js` 的 `requestRoom`**，按鈕（包含列表的「觀戰」）停用到有回應為止（store 的 `isRequestingRoom`）：錯誤、進入房間或斷線。收到列表不算回應。重複送出會讓人離開剛進去的房間，房間也會跟著刪除。
+- **房主的分頁在背景時有人加入，分頁標題改成「對手已加入！」**（`titleNotice.js`），回到前景或房間不在時恢復。由訊息直接觸發，不可改成依賴元件或 `requestAnimationFrame`，背景分頁不會更新畫面。新增離開房間的途徑時，要經過 `returnToLobby` 或呼叫 `clear`。
 - **觀戰沒有延遲，前提是不送預覽。** 投手的瞄準、選球種與打者的打擊框都不經過伺服器，不可為了觀戰新增；球抵達前，觀戰畫面不可顯示球種或落點。
 - **觀戰的終點畫面都要關閉連線且不自動重試**（無法進入、觀戰關閉、玩家離開、比賽結束），否則會一直佔用連線名額。打完後玩家先離開時（`finished`）只關連線，最後一球的大字與 `game:over` 要播完。意外斷線則自動重連，回到同一場。
 - **觀戰中途加入不補播正在飛的球**，快照只有計數，從這一球的結果開始看。分頁離開畫面 10 秒以上，回來時會重新取得快照。

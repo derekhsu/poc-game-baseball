@@ -1,6 +1,7 @@
 // server/messageHandler.js
-const { createRoom, countRooms, getJoinError, joinRoom, getRoomByWs, removePlayer, broadcast, sendToSpectators, sendTo } = require('./room');
+const { createRoom, countRooms, getJoinError, joinRoom, findRoomByListId, getRoomByWs, removePlayer, broadcast, sendToSpectators, sendTo } = require('./room');
 const { announceStart, setSpectating, spectate, stopWatching, endSpectating } = require('./spectators');
+const { setPublic } = require('./publicRooms');
 const { isValidPitch, resolveAtBat, applyResult, determineWinner } = require('./gameEngine');
 
 // 由 gameServer.js 在啟動時設定；單元測試不設定就沒有上限，也不記錄
@@ -56,12 +57,23 @@ function handleMessage(ws, msg) {
         sendTo(ws, 'room:error', { error });
         return;
       }
-      leaveRoom(ws);
-      const { room } = joinRoom(msg.roomId, ws);
-      room.matchId = crypto.randomUUID();
-      startWhenLoaded(room);
+      enterRoom(ws, msg.roomId);
       break;
     }
+    case 'room:join_public': {
+      const room = findRoomByListId(msg.listId);
+      // 被別人搶先、取消公開與房間關閉不分開說明，才不會透露私人房間是否存在
+      if (!room || getJoinError(room.id, ws)) {
+        sendTo(ws, 'room:error', { error: 'public_room_gone' });
+        ws._listKey = undefined; // 他看到的列表已經過時，立刻再送一次，不等下一次推送
+        return;
+      }
+      enterRoom(ws, room.id);
+      break;
+    }
+    case 'room:set_public':
+      setPublic(ws, msg.enabled);
+      break;
     case 'room:set_spectating':
       setSpectating(ws, msg.enabled);
       break;
@@ -100,6 +112,14 @@ function handleMessage(ws, msg) {
       break;
     }
   }
+}
+
+/** 離開原本的房間並加入另一個。呼叫前須先以 getJoinError 確認能加入 */
+function enterRoom(ws, roomId) {
+  leaveRoom(ws);
+  const { room } = joinRoom(roomId, ws);
+  room.matchId = crypto.randomUUID();
+  startWhenLoaded(room);
 }
 
 /**
