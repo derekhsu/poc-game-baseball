@@ -58,7 +58,7 @@ DNS 留在原本的網域商，只要能新增 CNAME 就可以，例如 `basebal
 - 對戰連線（`/ws`）由它轉給原本的 Worker。`workers.dev` 的網址照常可用，兩個網址的玩家在同一批房間。
 - 同樣是免費方案。每條連線會多用 1 次請求額度。
 
-> 本機模擬環境已驗證，線上還沒有執行過。
+> `--cwd pages` 不可省略：由 AI 代理執行時，wrangler 在上一層會改成部署一個獨立的 Worker，從那裡進來的人碰不到原本網址的玩家。剛建立的前幾分鐘，部分連線可能沒有回應。
 
 先完成「第一次上線」，再依序執行。**第 2 步一定要在第 3 步之前**，否則網址會顯示錯誤。
 
@@ -66,7 +66,7 @@ DNS 留在原本的網域商，只要能新增 CNAME 就可以，例如 `basebal
 
    ```bash
    cd cloudflare
-   npx wrangler pages project create baseball-1v1-site --production-branch main
+   npx wrangler pages project create baseball-1v1-site --production-branch main --cwd pages
    npm run deploy:pages
    ```
 
