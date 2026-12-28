@@ -1,6 +1,6 @@
 # AGENTS.md
 
-純瀏覽器的 1v1 棒球投打對戰 PoC：一人當投手、一人當打者，以房間代碼配對，透過 WebSocket 即時同步，3D 畫面用 React Three Fiber 呈現。
+純瀏覽器的 1v1 棒球投打對戰 PoC：一人當投手、一人當打者，以房間代碼配對，房主可以開放觀戰，透過 WebSocket 即時同步，3D 畫面用 React Three Fiber 呈現。
 
 文件與程式註解以繁體中文為主，請沿用。
 
@@ -18,7 +18,9 @@ server/                 遊戲伺服器（CommonJS）；除了 index.js 與 swin
   swingRecord.js        純函式：把一球整理成一筆匿名的揮棒紀錄
   swingLogFile.js       把揮棒紀錄附加到檔案（只有 Node.js 伺服器使用）
   messageHandler.js     訊息分派（handleMessage）、換局與結束判定、斷線處理
-  room.js               房間的建立與加入、玩家離開（刪除房間），broadcast 與 sendTo
+  room.js               房間的建立與加入、玩家離開（刪除房間），broadcast（含觀戰者）與 sendTo
+  spectators.js         觀戰的開關、進出、快照與人數通知
+  safeSend.js           送出訊息；失敗時不丟例外，改為要求關閉那條連線
   gameEngine.js         純函式：initialCount（初始計數）、isValidPitch（投球檢查）、resolveAtBat（判定）、applyResult（計數）、determineWinner（勝負）
   battedBall.js         純函式：擊球方向、仰角、初速，落點與守備判定
   test/                 node:test 測試（*.test.js）；helpers/ 為測試輔助程式
@@ -34,9 +36,12 @@ client/                 Vite + React 19（ESM）
   src/modelLoader.js    下載檔案的進度、停滯逾時與重試（不碰 DOM 與 three.js）
   src/socket.js         分享連結自動加入、離開頁面時關閉連線，伺服器訊息 → store
   src/resultHold.js     判定後的停留（球飛行與大字）與訊息排隊（不碰 DOM 與 WebSocket）
+  src/watching.js       觀戰端的流程：進場、快照、斷線後回來與結束（不碰 DOM 與 WebSocket）
   src/store/            zustand 全域狀態（useGameStore）
   src/store/scoreSelectors.js  純函式：席位 → 「你 / 對手」的分數與勝負
-  src/components/       Lobby / Loading（等雙方載入）/ Game / GameOver / ScoreBoard / ResultBanner
+  src/components/       Lobby / Loading（等雙方載入）/ Game / GameOver / ScoreBoard / ResultBanner / ConnectionStatus
+                        觀戰：SpectatingControl（房主的開關）/ SpectatorCount（玩家看到的人數）/ Watch / SpectatorBar
+  src/components/watchText.js   純函式：觀戰頁面的狀態與結束原因 → 中文說明
   src/components/errorText.js   純函式：錯誤代碼 → 中文說明
   src/components/resultText.js  純函式：判定結果 → 大字、顏色與揮棒動畫
   src/pitcher/          投手 UI、棒球虛影（AimBall）與 usePitching（自由選落點 → 球種 → 力量條）
@@ -112,6 +117,8 @@ cd cloudflare && npm test       # 以模擬環境執行端對端測試，也會�
 | C→S | `player:loaded` | —（模型載入完成，每次連上都要送） |
 | C→S | `room:create` | — |
 | C→S | `room:join` | `roomId` |
+| C→S | `room:set_spectating` | `enabled`（只有房主在 `waiting` 時有效） |
+| C→S | `room:spectate` | `watchId`（進場；斷線後回來或更新快照時可重複送） |
 | C→S | `pitch:throw` | `pitchType`, `targetX`, `targetY`, `speed` |
 | C→S | `swing:attempt` | `timing`, `directionX`, `directionY`, `power` |
 | C→S | `pitch:no_swing` | — |
@@ -120,12 +127,18 @@ cd cloudflare && npm test       # 以模擬環境執行端對端測試，也會�
 | S→C | `room:error` | `error`（`room_not_found` / `room_full` / `room_limit`） |
 | S→C | `room:loading` | `role`, `seat`, `opponentLoaded`（雙方到齊但有人還沒載入完） |
 | S→C | `game:ready` | `role`, `seat`（各自收到自己的席位；雙方都載入完才送，收到就開始） |
-| S→C | `pitch:incoming`（打者）/ `pitch:confirmed`（投手） | 球路資料 / — |
+| S→C | `room:spectating` | `enabled`, `watching`（人數）, `watchId`（只給房主）；只送玩家，沒開放過就不送 |
+| S→C | `spectate:state` | `state`, `half`, `count`（`{ strikes, balls, outs }`）, `score`, `winner`；只送觀戰者 |
+| S→C | `spectate:error` | `error`（`spectate_not_found` / `spectate_full` / `already_playing`） |
+| S→C | `spectate:ended` | `reason`（`closed` / `player_left` / `finished`）；只送觀戰者 |
+| S→C | `pitch:incoming`（打者、觀戰者）/ `pitch:confirmed`（投手） | 球路資料 / — |
 | S→C | `hit:result` | `outcome`（`strike`/`ball`/`foul`/`hit`/`home_run`/`fly_out`/`ground_out`）, `label`, `swung`（有沒有揮棒）, `play`（球飛出去才有：`direction`, `angle`, `speed`, `height`, `airSec`, `rollSpeed`, `rollSec`, `sec`, `by`） |
 | S→C | `count:update` | `strikes`, `balls`, `outs`, `score`（`{ host, guest }`） |
 | S→C | `inning:switch` | `half`, `score`（`{ host, guest }`） |
 | S→C | `game:over` | `winner`（`host` / `guest` / `draw`）, `score`（`{ host, guest }`） |
 | S→C | `opponent:disconnected` | — |
+
+觀戰者另外會收到 `hit:result`、`count:update`、`inning:switch` 與 `game:over`，內容與玩家相同；不會收到 `game:ready`、`room:loading` 與 `opponent:disconnected`。
 
 `score` 一律是以席位為鍵的 `{ host, guest }`，`winner` 是 `host`、`guest` 或 `draw`，都由伺服器決定。
 
@@ -133,7 +146,7 @@ cd cloudflare && npm test       # 以模擬環境執行端對端測試，也會�
 
 新增或修改訊息時，`server/messageHandler.js` 的 `handleMessage` 與 `client/src/socket.js` 的 `handleServerMessage` 必須同步更新。
 
-用戶端有兩層狀態：`gamePhase`（`lobby`/`waiting`/`loading`/`playing`/`game_over`，決定 `App.jsx` 顯示哪個畫面）與 `gameState`（`pitcher_turn`/`ball_in_flight`，對應伺服器的房間狀態）。
+用戶端有兩層狀態：`gamePhase`（`lobby`/`waiting`/`loading`/`playing`/`game_over`，觀戰者另有 `watching`，決定 `App.jsx` 顯示哪個畫面）與 `gameState`（`pitcher_turn`/`ball_in_flight`，對應伺服器的房間狀態）。
 
 場景座標：本壘在原點附近，投手丘在 `z = -18.4`，打者站在 `[-1.18, 0, 0.5]`（動畫是右打，所以站在 -x 側）。`targetX` / `targetY` 是好球帶正規化座標，`[-1, 1]` 內為好球。相機預設朝 -z。打者鏡頭架在本壘正後方偏高處 `[0.75, 2.55, 10]`，以長焦（fov 22.5）看向本壘，+x 在畫面右側，畫面看得到自己的打者、完整好球帶與投手；投手鏡頭仿轉播的中外野鏡頭，架在離本壘 120 公尺、偏左外野 5 度處，以極長焦（fov 2.35）看向本壘，投手與打者的大小接近；`near` 60、`far` 200，範圍外的東西不會畫出來。
 
@@ -159,7 +172,7 @@ cd cloudflare && npm test       # 以模擬環境執行端對端測試，也會�
 - **判定後有結果停留**（`resultHold.js`），期間 `inning:switch`、`game:over` 與 `pitch:incoming` 排隊，時間到才依序處理。沒有 `play` 時大字立刻出現並停 1.5 秒，`count:update` 照常立刻處理。有 `play` 時：`contactSec` 後球飛出、0.35 秒切到球場鏡頭、0.05 + `sec` 秒（界外的 `sec` 最多算 1.2，且最早 0.45 秒）出大字，再 1 秒後切回；`count:update` 也排隊，比分才不會先跳。
 - **停留狀態只能用 store 的動作改**：沒有 `play` 用 `showResult`；有 `play` 先 `startPlay`（設定 `activePlay` 與 `resultHold`），球落地才由 `revealResult` 設定大字；`clearResult` 一次清掉三者。球飛行時 `gameState` 仍是 `ball_in_flight`，讀它的新程式要同時看 `activePlay`，否則會同時出現兩顆球。斷線、新的一場、連線中斷與從上一頁還原都要呼叫 `cancelResultHold`，新增離開比賽的途徑時也一樣。
 - **伺服器忽略不合法的投球**（`isValidPitch`：八種球、落點 ±1.6、力道 0–1），房間留在 `pitcher_turn`，但送出的投手畫面會停在「等待判定」；正常操作送不出不合法的值，由 `client/test/pitchMenu.test.js` 比對，這個測試會匯入 `server/gameEngine.js`。
-- **伺服器只把球路送給打者**（`pitch:incoming`）。投手端在 `usePitching.confirmPitch` 自行把這一球寫進 `incomingPitch`，才看得到球飛出去。
+- **伺服器只把球路送給打者與觀戰者**（`pitch:incoming`），不送投手。投手端在 `usePitching.confirmPitch` 自行把這一球寫進 `incomingPitch`，才看得到球飛出去。
 - **一球只有一個時鐘：`incomingPitch.startedAt`。** `socket.js` 在 `ball_in_flight` 之前寫入（打者在 `pitch:incoming`，投手在 `pitch:confirmed`），球、軌跡、手上的球、投球動畫與自動判定都由它推算。畫面更新一律用 `pitchTiming.js` 的 `getFrameTime` 取同一格的時間，不可各自呼叫 `performance.now()`，也不可呼叫 `clock.getElapsedTime()`，否則出手瞬間可能出現兩顆球或沒有球。打者以物件辨識每一球，`incomingPitch` 設定後到判定前不可換成新物件，否則同一球會回應兩次。
 - **球在開始 0.9 秒後才離手。** 投球動畫從第 1.2 秒播起、第 2.1 秒出手，之前球在手上（`Character.jsx`），之後才由 `Ball.jsx` 顯示。待機時不顯示手上的球（右手垂在腿邊，球會陷進大腿）。這些數值與出手位置 `RELEASE_POINT` 集中在 `pitchTiming.js`，換動畫檔時要重新量。
 - **好球帶尺寸只定義在 `client/src/scene/strikeZone.js`**（寬 0.6 m、高 0.7 m、離地 0.5 到 1.2 m，位於 `z = 0.1`），好球框、球的終點與瞄準換算都從這裡取值；`targetX` / `targetY` 的 ±1 對應框的邊緣。
@@ -169,7 +182,7 @@ cd cloudflare && npm test       # 以模擬環境執行端對端測試，也會�
 - **repo 是公開的，Mixamo 的 FBX 不可提交**（授權不允許散布原始檔），根目錄的 `.gitignore` 已排除 `*.fbx`；轉成其他格式的動畫檔也一樣。提交前確認沒有密碼、金鑰或個人資料。
 - `server/node_modules` 已被提交進版控，`server/` 沒有自己的 `.gitignore`；`cloudflare/node_modules` 不進版控，不可把 wrangler 裝進 `server/`。
 - **分享連結只自動加入一次。** `socket.js` 在載入頁面時讀取 `?room=`，連線成功後送出一次 `room:join`，並把 `?room=` 從網址移除，所以斷線回到大廳或重新整理都不會再加入。代碼轉大寫只在用戶端做，伺服器是完全比對。（QA S2-4 的修正）
-- **任何一方離開，房間就會刪除，也沒有重連機制。** 斷線、建立新房或加入別的房間都算離開（`messageHandler.js` 的 `leaveRoom`）：另一方收到 `opponent:disconnected` 並回到大廳，舊代碼之後得到 `room_not_found`。加入失敗時保留原本的房間；加入自己的房間會得到 `room_full`。（QA S1-5、S2-5 的修正）
+- **任何一方玩家離開，房間就會刪除，也沒有重連機制**（觀戰者離開不影響房間）。斷線、建立新房或加入別的房間都算離開（`messageHandler.js` 的 `leaveRoom`）：另一方收到 `opponent:disconnected` 並回到大廳，舊代碼之後得到 `room_not_found`。加入失敗時保留原本的房間；加入自己的房間會得到 `room_full`。（QA S1-5、S2-5 的修正）
 - **離開頁面要主動關閉連線。** 瀏覽器可能把頁面放進上一頁快取（bfcache），連線不會自己關閉，所以 `socket.js` 在 `pagehide` 時關閉，從快取還原（`pageshow` 且 `persisted`）時回到大廳並重新連線。
 - **斷網靠應用層的心跳偵測。** 伺服器每 10 秒送 `heartbeat`，用戶端收到就回覆；連續兩次沒有回覆，第三次就視為離開（20 到 30 秒）。用戶端約 20 秒沒收到訊息先送 `ping`，30 秒仍沒有回應才算斷線。兩端都只數次數、不比對時間，背景分頁與休眠才不會誤判。協定層的 ping 在 Cloudflare 不能用，瀏覽器也看不到。
 - **收到第一則心跳才算連上**，不是 `onopen`：人數已滿時伺服器會先接受再關閉，才能告知原因。
@@ -178,7 +191,12 @@ cd cloudflare && npm test       # 以模擬環境執行端對端測試，也會�
 - **壞掉的輸入只關閉那條連線**：不合法的訊框、過大的訊息、不是 JSON 物件。新增連線事件時記得 `ws` 的 `error` 一定要監聽，否則整個程序會結束。錯誤紀錄有限量，不可寫入訊息內容或 IP。
 - **線上版只能有一個 Durable Object，也不可改用休眠版的 WebSocket**（`ctx.acceptWebSocket`），房間在記憶體裡，休眠後會消失。沒有人連線時要停掉心跳計時器，否則會一直佔用免費額度。更新版本會中斷進行中的比賽。
 - **揮棒紀錄是匿名的**：不可加入 IP、User-Agent、房間代碼。Cloudflare 免費方案每天只能寫 100,000 列，超過會讓整個伺服器當天無法啟動，所以 `SWING_LOG_MAX_ROWS` 是總筆數上限，不可調到接近這個數字。Node.js 伺服器要設定 `SWING_LOG_FILE` 才會寫檔。
-- **自己的連線中斷時回到大廳並顯示提示**（store 的 `connectionLost`），等待對手與比賽中都一樣；結束畫面保留結果，但最後一球的大字停留中斷線會直接回大廳。只有連上後意外中斷才算，連不上、主動關閉與舊連線遲到的事件都不算。大廳依 `connectionStatus` 停用按鈕，自動重試間隔在 `connection.js` 的 `RETRY_DELAYS_MS`。`send` 在沒連上時會直接丟掉訊息，新增操作時要確定斷線後不會停在等待畫面。
+- **自己的連線中斷時回到大廳並顯示提示**（store 的 `connectionLost`），等待對手與比賽中都一樣；結束畫面保留結果，但最後一球的大字停留中斷線會直接回大廳。只有連上後意外中斷才算，連不上、主動關閉與舊連線遲到的事件都不算。大廳依 `connectionStatus` 停用按鈕，自動重試間隔在 `connection.js` 的 `RETRY_DELAYS_MS`；伺服器滿員時改為一分鐘（`FULL_RETRY_MS`），每次重試都會用掉免費額度，不可縮短。`send` 在沒連上時會直接丟掉訊息，新增操作時要確定斷線後不會停在等待畫面。
+- **觀戰者不是玩家。** 伺服器只記在 `room.spectators` 與連線的 `_watching`，不可設定 `_roomId`、`_role`、`_seat`，否則離線時會刪除房間。用戶端的 `role`、`seat`、`roomId` 一律是 `null`；場上的席位由局數推算（`getPitcherSeat`），換局用 `getNextRole`，不可寫成「不是投手就變成投手」。觀戰代碼與房間代碼不同，只給房主；觀戰者不可收到房間代碼。
+- **送訊息一律經過 `safeSend`。** 直接呼叫 `ws.send` 丟出的例外會被算在「正在處理的那則訊息」上，踢掉無辜的玩家。`broadcast` 永遠先送玩家，再送觀戰者。
+- **觀戰沒有延遲，前提是不送預覽。** 投手的瞄準、選球種與打者的打擊框都不經過伺服器，不可為了觀戰新增；球抵達前，觀戰畫面不可顯示球種或落點。
+- **觀戰的終點畫面都要關閉連線且不自動重試**（無法進入、觀戰關閉、玩家離開、比賽結束），否則會一直佔用連線名額。打完後玩家先離開時（`finished`）只關連線，最後一球的大字與 `game:over` 要播完。意外斷線則自動重連，回到同一場。
+- **觀戰中途加入不補播正在飛的球**，快照只有計數，從這一球的結果開始看。分頁離開畫面 10 秒以上，回來時會重新取得快照。
 - **「再來一局」會把對手踢回大廳（QA S2-6，尚未修正）。** 它只是重新整理頁面，等同離開房間，還在看結果的對手會跳出斷線提示。
 - **新的一場從 `resetMatch` 開始。** 斷線或打完後可以不重新整理就再開一場，所以收到 `game:ready` 時由 store 的 `resetMatch` 清掉上一場的狀態；store 新增與單場比賽有關的欄位時，要一併加進 `resetMatch`（QA S1-4，已修復）。
 - `client/README.md`、`client/src/index.css`、`client/src/App.css` 與 `client/src/assets/` 都是 Vite 範本留下的檔案，程式沒有引用；實際樣式寫在各元件的 inline style 與 `client/index.html`。
@@ -190,4 +208,4 @@ cd cloudflare && npm test       # 以模擬環境執行端對端測試，也會�
 - 互動邏輯寫成 hook（`usePitching` / `useBatting`），元件只負責畫面；3D 物件放 `scene/`，HTML 疊加層放 `components/`。
 - 以 Conductor track 進行的工作依 `conductor/workflow.md` 執行（先寫測試、逐項任務 commit）；變更技術棧前先更新 `conductor/tech-stack.md`。
 - commit 標題用 Conventional Commits 的英文 type，說明用繁體中文，例如 `fix(client): 判定結束後重設投球面板`。
-- 範圍以 `docs/pm/2025-08-19-prd.md` 為準：帳號、配對、觀戰、AI 對手、行動裝置最佳化都不在 MVP 內。
+- 範圍以 `docs/pm/2025-08-19-prd.md` 為準：帳號、配對、AI 對手、行動裝置最佳化都不在 MVP 內。觀戰是後來加入的，見 PRD 第 3 節。
