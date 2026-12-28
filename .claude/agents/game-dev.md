@@ -1,7 +1,7 @@
 ---
 name: game-dev
 description: 功能實作員。新增功能、修正問題時使用，前後端都做：在指定的 worktree 先寫測試再實作並實機確認，不 commit、不部署，完成後交出說明。
-model: claude-opus-5-6
+model: claude-sonnet-5-6
 effort: medium
 disallowedTools: Agent, Workflow
 color: blue
