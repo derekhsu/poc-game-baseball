@@ -55,6 +55,7 @@ client/                 Vite + React 19（ESM）
                         公開房間：PublicControl（房主的開關）/ PublicRoomList（首頁的列表）
                         觀戰：SpectatingControl（房主的開關）/ SpectatorCount（玩家看到的人數）/ Watch / SpectatorBar
   src/components/Invite.jsx、NicknameField.jsx  邀請連結的暱稱小畫面；首頁與它共用的暱稱欄位
+  src/components/HowToPlay.jsx  首頁的「怎麼玩」：按下才載入 YouTube 播放器的彈出視窗
   src/components/AccountCorner.jsx、ProfilePage.jsx、VerifiedBadge.jsx  右上角的登入按鈕、個人頁面、藍色勾勾
   src/components/useClickGuard.js  畫面剛出現時，危險按鈕先不能按
   src/components/profileText.js 純函式：勝率、日期、勝敗與對手的顯示文字
