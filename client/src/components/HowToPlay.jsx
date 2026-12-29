@@ -32,14 +32,18 @@ function VideoLightbox({ onClose }) {
       <style>{'.video-lightbox::backdrop { background: rgba(0, 0, 0, 0.8); }'}</style>
       <div style={content}>
         <button type="button" onClick={() => dialogRef.current.close()} style={closeBtn}>✕ 關閉</button>
-        <iframe
-          src={EMBED_URL}
-          title="Baseball 1v1 怎麼玩"
-          allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-          allowFullScreen
-          referrerPolicy="strict-origin-when-cross-origin"
-          style={player}
-        />
+        {/* 播放器還沒畫出來之前看得到後面的文字，網路慢時才不會只有一片黑 */}
+        <div style={frame}>
+          <span style={loading}>影片載入中…</span>
+          <iframe
+            src={EMBED_URL}
+            title="Baseball 1v1 怎麼玩"
+            allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+            allowFullScreen
+            referrerPolicy="strict-origin-when-cross-origin"
+            style={player}
+          />
+        </div>
       </div>
     </dialog>
   );
@@ -50,4 +54,6 @@ const link = { marginLeft: 12, padding: 0, border: 'none', background: 'none', c
 const dialog = { width: 'min(960px, 92vw, calc((100vh - 110px) * 16 / 9))', maxWidth: 'none', maxHeight: 'none', margin: 'auto', padding: 0, border: 'none', background: 'none', overflow: 'visible' };
 const content = { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 10 };
 const closeBtn = { padding: '8px 16px', fontSize: 14, fontWeight: 'bold', borderRadius: 8, border: '1px solid #ffffff55', background: '#16213e', color: '#fff', cursor: 'pointer' };
-const player = { display: 'block', width: '100%', aspectRatio: '16 / 9', border: 'none', borderRadius: 8, background: '#000' };
+const frame = { position: 'relative', width: '100%', aspectRatio: '16 / 9', borderRadius: 8, overflow: 'hidden', background: '#000' };
+const loading = { position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#aaa', fontSize: 16 };
+const player = { position: 'absolute', inset: 0, width: '100%', height: '100%', border: 'none' };
