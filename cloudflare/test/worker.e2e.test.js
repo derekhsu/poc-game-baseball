@@ -286,11 +286,11 @@ describe('Cloudflare 本機模擬', { timeout: 60000 }, () => {
     }
   });
 
-  it('網頁由靜態檔提供，有雜湊的檔案長期快取', async () => {
+  it('網頁由靜態檔提供，每次都確認有沒有換檔', async () => {
     const page = await fetch(`http://127.0.0.1:${port}/?room=ABC123`);
     assert.match(page.headers.get('cache-control'), /max-age=0/);
     const script = (await page.text()).match(/\/assets\/[^"]+\.js/)[0];
-    assert.match((await fetch(`http://127.0.0.1:${port}${script}`)).headers.get('cache-control'), /immutable/);
+    assert.match((await fetch(`http://127.0.0.1:${port}${script}`)).headers.get('cache-control'), /max-age=0, must-revalidate/);
     assert.match((await fetch(`http://127.0.0.1:${port}/models/idle.fbx`)).headers.get('cache-control'), /max-age=0/);
     assert.equal((await fetch(`http://127.0.0.1:${port}/nope`)).status, 404);
   });

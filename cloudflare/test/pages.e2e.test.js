@@ -51,7 +51,7 @@ describe('Pages 網站', { timeout: 60000 }, () => {
     const html = await (await get('/')).text();
     assert.equal(html, readFileSync(join(ROOT, '../client/dist/index.html'), 'utf8'));
     const [script] = html.match(/\/assets\/[^"]+\.js/);
-    assert.match((await get(script)).headers.get('cache-control'), /immutable/);
+    assert.match((await get(script)).headers.get('cache-control'), /max-age=0, must-revalidate/);
     // Pages 找不到檔案時會送首頁（也是 200），所以要比對內容
     const model = Buffer.from(await (await get('/models/idle.fbx')).arrayBuffer());
     assert.ok(model.equals(readFileSync(join(ROOT, '../client/public/models/idle.fbx'))));
