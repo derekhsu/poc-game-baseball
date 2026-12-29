@@ -14,6 +14,9 @@ import PublicControl from './PublicControl';
 import PublicRoomList from './PublicRoomList';
 import SpectatingControl from './SpectatingControl';
 
+// 教學影片用連結開新分頁，不內嵌播放器：內嵌會在首頁帶進第三方的 cookie，隱私權政策寫的是沒有
+const HOW_TO_PLAY_URL = 'https://youtu.be/ARPmcCEQXbc';
+
 export default function Lobby() {
   const { roomId, gamePhase, connectionStatus, connectionLost, lobbyError, isRequestingRoom, opponentLeft, inviteRoomId, account, isProfileOpen } = useGameStore();
   const [joinId, setJoinId] = useState('');
@@ -70,7 +73,10 @@ export default function Lobby() {
     <div style={styles.container}>
       <AccountCorner />
       <h1 style={styles.title}>⚾ Baseball 1v1</h1>
-      <p style={styles.subtitle}>兩個人輪流投球與打擊的線上棒球</p>
+      <p style={styles.subtitle}>
+        兩個人輪流投球與打擊的線上棒球
+        <a href={HOW_TO_PLAY_URL} target="_blank" rel="noopener" style={styles.howTo}>▶ 怎麼玩（1 分鐘影片）</a>
+      </p>
       <div style={styles.notices}>
         {connectionLost && <p role="alert" style={styles.lost}>與伺服器的連線已中斷，已回到大廳</p>}
         {lobbyError && <p role="alert" style={styles.lost}>{getErrorText(lobbyError)}</p>}
@@ -109,6 +115,7 @@ const styles = {
   actions: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 },
   title: { fontSize: 36, marginBottom: 8 },
   subtitle: { fontSize: 14, color: '#aaa', marginTop: -8, flexShrink: 0 },
+  howTo: { marginLeft: 12, color: '#ffd166', fontWeight: 'bold', whiteSpace: 'nowrap' },
   btn: { padding: '12px 28px', fontSize: 16, cursor: 'pointer', borderRadius: 8, border: 'none', background: '#e94560', color: '#fff', fontWeight: 'bold', minWidth: 220 },
   input: { padding: '10px 16px', fontSize: 20, borderRadius: 8, border: '2px solid #e94560', background: '#16213e', color: '#fff', textTransform: 'uppercase', textAlign: 'center', letterSpacing: 6, width: 220 },
   url: { background: '#16213e', padding: '8px 12px', borderRadius: 6, fontSize: 12, wordBreak: 'break-all', maxWidth: 360 },
