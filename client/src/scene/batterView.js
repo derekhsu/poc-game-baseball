@@ -41,16 +41,17 @@ function worldToScreen(camera, point, { width, height }) {
  * 游標指到的落點：球抵達這個位置時，球心就在游標的正下方。
  * @param {{ x: number, y: number }} cursor 相對於遊戲畫面左上角的像素座標
  * @param {{ width: number, height: number }} size 遊戲畫面的像素大小
+ * @param {number} [stance] 打者的站位
  * @returns {{ targetX: number, targetY: number } | null} 可以超出 [-1, 1]，但限制在揮得到的範圍內（見 clampSwingTarget）；
  *   算不出有限數字時為 null
  */
-export function screenToTarget(cursor, size) {
+export function screenToTarget(cursor, size, stance = 0) {
   if (!(size.width > 0 && size.height > 0)) return null;
   const point = screenToArrivalPlane(createCamera(size.width, size.height), cursor, size);
   if (!point) return null;
   const targetX = worldXToTargetX(point.x);
   const targetY = worldYToTargetY(point.y);
-  return Number.isFinite(targetX) && Number.isFinite(targetY) ? clampSwingTarget({ targetX, targetY }) : null;
+  return Number.isFinite(targetX) && Number.isFinite(targetY) ? clampSwingTarget({ targetX, targetY }, stance) : null;
 }
 
 /** 球抵達 (targetX, targetY) 時，球心在遊戲畫面上的像素座標 */

@@ -14,6 +14,7 @@ function createMatchState() {
     // 目前打擊方的席位（'host' | 'guest'）。建立方先投球，所以從 'guest' 開始，換局時反轉。
     // 存成明確的資料而不從 room.batter._seat 推導，因為玩家斷線後 room.batter 可能是 null。
     battingSeat: 'guest',
+    stance: 0, // 打者的站位（見 gameEngine.js），投球時固定；換局與換打者時歸零
     hasPitched: false, // 這一場投出過合法的球嗎；還沒投球時對手離開，房間保留
     rematch: new Set(), // 打完後已按下「再來一局」的席位
   };
@@ -138,6 +139,7 @@ function removeGuest(room) {
   guest._seat = null;
   room.batter = null;
   room.matchId = null;
+  room.stance = 0;
   room.state = 'waiting';
 }
 

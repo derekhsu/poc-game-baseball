@@ -24,6 +24,7 @@ const rows = all.filter((row) => !excluded.some((id) => row.match.startsWith(id)
 const toCm = (value, half) => Math.round(value * half * 100);
 const xCm = (row) => toCm(row.errorX, STRIKE_ZONE.halfWidth);
 const yCm = (row) => toCm(row.errorY, STRIKE_ZONE.halfHeight);
+const stanceOf = (row) => row.stance ?? 0; // 加入站位之前的紀錄沒有這一欄
 function median(values) {
   if (!values.length) return null;
   const sorted = [...values].sort((a, b) => a - b);
@@ -54,6 +55,7 @@ function summarize(name, group) {
   if (!group.length) return;
   const swings = group.filter(isValidSwing);
   console.log(`${name}：${group.length} 球，揮 ${swings.length} 次；${countBy(group, (row) => row.outcome)}`);
+  console.log(`  站位（正數靠近本壘）的球數：${countBy(group, stanceOf)}`);
   if (!swings.length) return;
   const early = swings.filter((row) => row.timingMs <= -TIMING_LIMIT_MS).length;
   const late = swings.filter((row) => row.timingMs >= TIMING_LIMIT_MS).length;
@@ -80,7 +82,7 @@ for (const [match, group] of Map.groupBy(rows, (row) => row.match)) {
       const swing = isValidSwing(row)
         ? `揮 ${row.timingMs} 毫秒，偏 (${xCm(row)}, ${yCm(row)}) 公分，蓄力 ${row.power}，${classify(row)}`
         : row.swung ? '揮棒內容不合法' : '不揮';
-      console.log(`  ${row.batter} ${row.pitch} 力道 ${row.speed} 落點 (${row.targetX}, ${row.targetY})；${swing} → ${row.outcome}`);
+      console.log(`  ${row.batter} ${row.pitch} 力道 ${row.speed} 落點 (${row.targetX}, ${row.targetY}) 站位 ${stanceOf(row)}；${swing} → ${row.outcome}`);
     }
   }
   for (const batter of ['host', 'guest']) summarize(batter, group.filter((row) => row.batter === batter));

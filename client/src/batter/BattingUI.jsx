@@ -1,10 +1,12 @@
 // client/src/batter/BattingUI.jsx
 import { useBatting } from './useBatting';
+import { useStance } from './useStance';
 import { useGameStore } from '../store/useGameStore';
 
 export default function BattingUI() {
-  const { phase, isPitchLive, canPractice, isReleased, power, hitBox } = useBatting();
+  const { phase, isPitchLive, hasOpenPitch, canPractice, isReleased, power, hitBox } = useBatting();
   const activePlay = useGameStore((state) => state.activePlay);
+  useStance();
 
   // 球飛出去時只看球。這裡不能改成不掛載：useBatting 要記得這一球已經回應過
   if (activePlay) return null;
@@ -17,12 +19,13 @@ export default function BattingUI() {
           <>
             <p style={hint}>{isPitchLive ? '按住蓄力，球到本壘時放開揮棒' : '移動打擊框，等投手投球'}</p>
             {canPractice && <p style={subhint}>按住放開可以試揮，只有你看得到</p>}
+            {canPractice && <p style={subhint}>A／D 或左右鍵可移動站位</p>}
           </>
         )}
         {phase === 'charging' && (
           <div>
             {/* 球離手前放開是取消，所以還不能叫人放開 */}
-            <p style={hint}>{canPractice ? '放開就試揮' : isReleased ? '放開就揮棒！' : '蓄力中，球到本壘時放開'}</p>
+            <p style={hint}>{canPractice ? '放開就試揮' : !hasOpenPitch ? '蓄力中，等下一球' : isReleased ? '放開就揮棒！' : '蓄力中，球到本壘時放開'}</p>
             <div style={meterWrap}>
               <div style={{ ...meterBar, width: `${power * 100}%` }} />
             </div>

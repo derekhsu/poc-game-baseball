@@ -280,11 +280,16 @@ function handleServerMessage(msg) {
       // startedAt 是這一球的唯一時鐘起點，要在 ball_in_flight 之前寫入。
       // 打者以物件辨識每一球，這裡設定後到判定前不可再換成新物件，否則同一球會回應兩次
       store.setBatterSwing(null);
+      store.setStance(msg.stance ?? 0); // 投出瞬間才按的移動伺服器不算，以它固定的值為準；舊版伺服器沒有
       store.setIncomingPitch({ ...msg, startedAt: performance.now() });
       store.setGameState('ball_in_flight');
       break;
+    case 'batter:moved':
+      store.setStance(msg.stance);
+      break;
     case 'pitch:confirmed':
       store.setBatterSwing(null);
+      store.setStance(msg.stance ?? 0);
       // 球路已由 usePitching 寫入，這裡補上時鐘起點
       if (store.incomingPitch) store.setIncomingPitch({ ...store.incomingPitch, startedAt: performance.now() });
       store.setGameState('ball_in_flight');
@@ -318,6 +323,7 @@ function handleServerMessage(msg) {
       store.clearResult();
       store.setBatterSwing(null);
       store.clearPracticeSwing();
+      store.setStance(0);
       break;
     case 'game:over':
       // 勝負以伺服器的 winner 為準，用戶端不自行比較分數

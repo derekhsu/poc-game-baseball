@@ -153,6 +153,7 @@ curl -f -H "Authorization: Bearer $EXPORT_KEY" https://<你的網址>/swings -o 
 | `timingMs` | 早晚的毫秒數，負數為太早 |
 | `errorX`、`errorY` | 打擊框中心減落點，單位同落點 |
 | `power` | 蓄力（0 到 1） |
+| `stance` | 打者的站位，-4 到 4 的整數，0 是正中間，正數靠近本壘（每格約 5.3 公分）。沒有這一欄的舊紀錄當成 0 |
 | `outcome`、`inPlay` | 結果，以及球有沒有飛出去 |
 
 沒揮棒時 `timingMs`、`errorX`、`errorY`、`power` 是 `null`。最多記 50,000 球，滿了就不再記錄，比賽不受影響。要繼續記錄，在 `wrangler.jsonc` 既有的 `vars` 裡加上 `"SWING_LOG_MAX_ROWS": "60000"` 之類的項目再部署；**不要超過 70,000**：帳號功能每天最多另外寫 20,000 列，合計要低於下方的寫入額度。

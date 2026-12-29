@@ -11,9 +11,20 @@ import { getPower } from '../scene/hitZone.js';
  */
 export const TAP_MAX_MS = 150;
 
-/** 按住到現在的蓄力 0–1；球還沒來就先按住時，從這一球的 startedAt 起算 */
-export function getChargePower(pitch, pressedAt, now) {
-  return getPower((now - Math.max(pressedAt, pitch.startedAt)) / 1000);
+/** 按住到現在的蓄力 0–1。一律從按下起算：手還按著，投球時蓄力就不歸零 */
+export function getChargePower(pressedAt, now) {
+  return getPower((now - pressedAt) / 1000);
+}
+
+/**
+ * 手按著的時候要不要蓄力（顯示蓄力畫面）。大字停留中也維持；
+ * 只有球飛出去時，以及已揮棒還在等結果時（框停在揮棒的位置）不蓄力。
+ * @param {{ gamePhase: string, gameState: string, resultHold: boolean, activePlay: object | null, incomingPitch: object | null }} state store 的狀態
+ * @param {object | null} swungPitch 最後一次揮棒回應的那一球
+ */
+export function canCharge({ gamePhase, gameState, resultHold, activePlay, incomingPitch }, swungPitch) {
+  if (gamePhase !== 'playing' || activePlay) return false;
+  return resultHold || gameState !== 'ball_in_flight' || incomingPitch !== swungPitch;
 }
 
 /**
@@ -36,7 +47,7 @@ export function resolveRelease(pitch, pressedAt, releasedAt, canPractice = false
   // 輕點時玩家是用按下的那一刻去對球，手指放開的時間不能算成晚揮
   const isTap = releasedAt - pressedAt < TAP_MAX_MS;
   const timing = getSwingTiming(pitch, isTap ? pressedAt : releasedAt);
-  const power = isTap ? 0 : getChargePower(pitch, pressedAt, releasedAt);
+  const power = isTap ? 0 : getChargePower(pressedAt, releasedAt);
   // NaN 經 JSON 會變成 null，伺服器會判揮空；算不出來就不揮，由自動判定回應
   if (!Number.isFinite(timing) || !Number.isFinite(power)) return { action: 'ignore' };
   return { action: 'swing', timing, power };

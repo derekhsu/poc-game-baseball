@@ -24,7 +24,7 @@ import SpectatorCount from './SpectatorCount';
 export default function Game() {
   const {
     role, isSpectator, inningHalf, incomingPitch, gameState, activePlay, lastResult,
-    batterSwing, swingStartedAt, swingAim, practiceSwing,
+    batterSwing, swingStartedAt, swingAim, practiceSwing, stance,
   } = useGameStore();
   const [fieldPlay, setFieldPlay] = useState(null); // 已經切到球場鏡頭的那一次擊球
   const [view, setView] = useState('pitcher'); // 觀戰者選的視角；玩家的視角由角色決定
@@ -73,6 +73,7 @@ export default function Game() {
             seat={batterSeat}
             animationState={swing?.name ?? 'idle'}
             swing={swing}
+            stance={stance}
             position={BATTER_STANCE.position}
             rotation={BATTER_STANCE.rotation}
           />

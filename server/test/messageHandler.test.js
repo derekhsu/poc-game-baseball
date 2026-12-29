@@ -230,9 +230,9 @@ describe('pitch:throw', () => {
     });
 
     assert.deepEqual(guest.sent, [
-      { type: 'pitch:incoming', pitchType: 'curveball', targetX: 0.25, targetY: -0.5, speed: 0.7 },
+      { type: 'pitch:incoming', pitchType: 'curveball', targetX: 0.25, targetY: -0.5, speed: 0.7, stance: 0 },
     ]);
-    assert.deepEqual(host.sent, [{ type: 'pitch:confirmed' }]);
+    assert.deepEqual(host.sent, [{ type: 'pitch:confirmed', stance: 0 }]);
   });
 
   it('房間狀態變為 ball_in_flight，並記下這一球', () => {
@@ -281,8 +281,8 @@ describe('pitch:throw', () => {
 
       throwPitch(room, { pitchType, targetX: -1.6, targetY: 1.6, speed: 1 });
 
-      assert.deepEqual(guest.sent, [{ type: 'pitch:incoming', pitchType, targetX: -1.6, targetY: 1.6, speed: 1 }]);
-      assert.deepEqual(host.sent, [{ type: 'pitch:confirmed' }]);
+      assert.deepEqual(guest.sent, [{ type: 'pitch:incoming', pitchType, targetX: -1.6, targetY: 1.6, speed: 1, stance: 0 }]);
+      assert.deepEqual(host.sent, [{ type: 'pitch:confirmed', stance: 0 }]);
     }
   });
 
@@ -308,7 +308,7 @@ describe('pitch:throw', () => {
     assert.deepEqual(snapshot(room), before);
 
     handleMessage(host, valid);
-    assert.deepEqual(host.sent, [{ type: 'pitch:confirmed' }]);
+    assert.deepEqual(host.sent, [{ type: 'pitch:confirmed', stance: 0 }]);
   });
 
   it('連線不屬於任何房間時沒有任何訊息送出、不丟出例外', () => {
@@ -377,10 +377,10 @@ describe('swing:attempt', () => {
     throwPitch(room, { targetX: 1.5 });
     clearSent(host, guest);
 
-    handleMessage(guest, { type: 'swing:attempt', timing: 1.6, directionX: 1.5, directionY: 0, power: 0 });
+    handleMessage(guest, { type: 'swing:attempt', timing: 1.6, directionX: 1, directionY: 0, power: 0 });
 
-    assert.deepEqual(guest.sent, [withSwing(MISS_RESULT, { directionX: 1.5, directionY: 0 }), countUpdate({ strikes: 1 })]);
-    assert.deepEqual(host.sent, [withSwing(MISS_RESULT, { directionX: 1.5, directionY: 0 }), countUpdate({ strikes: 1 })]);
+    assert.deepEqual(guest.sent, [withSwing(MISS_RESULT, { directionX: 1, directionY: 0 }), countUpdate({ strikes: 1 })]);
+    assert.deepEqual(host.sent, [withSwing(MISS_RESULT, { directionX: 1, directionY: 0 }), countUpdate({ strikes: 1 })]);
   });
 
   it('高低以這一球的 targetY 為基準，並採用訊息裡的 directionY', () => {
@@ -683,9 +683,9 @@ describe('上半局第三個出局（換局）', () => {
     throwPitch(room, { pitchType: 'slider', targetX: 0.3, targetY: 0.4, speed: 0.6 });
 
     assert.deepEqual(host.sent, [
-      { type: 'pitch:incoming', pitchType: 'slider', targetX: 0.3, targetY: 0.4, speed: 0.6 },
+      { type: 'pitch:incoming', pitchType: 'slider', targetX: 0.3, targetY: 0.4, speed: 0.6, stance: 0 },
     ]);
-    assert.deepEqual(guest.sent, [{ type: 'pitch:confirmed' }]);
+    assert.deepEqual(guest.sent, [{ type: 'pitch:confirmed', stance: 0 }]);
   });
 });
 
@@ -1311,7 +1311,7 @@ describe('hit:result 帶上揮棒位置', () => {
     assert.deepEqual(inside.swing, { directionX: 0.4, directionY: 0 });
 
     const outside = swingAndRead({ type: 'swing:attempt', ...PERFECT_SWING, directionX: 9 });
-    assert.deepEqual(outside.swing, { directionX: 1.75, directionY: 0 });
+    assert.deepEqual(outside.swing, { directionX: 0.3125 / 0.3, directionY: 0 });
   });
 
   it('沒揮棒或內容不合法時沒有這個欄位', () => {
@@ -1329,6 +1329,6 @@ describe('hit:result 帶上揮棒位置', () => {
     } finally {
       configure({ onPitchResolved: () => {} });
     }
-    assert.equal(resolved[0].directionX, 1.75);
+    assert.equal(resolved[0].directionX, 0.3125 / 0.3);
   });
 });

@@ -66,7 +66,7 @@ export function createWatching({ watchId, getStore, send, closeConnection, cance
     replyTimer = setTimeout(() => stop('no_response'), REPLY_TIMEOUT_MS);
   };
 
-  const applySnapshot = ({ state, half, count, score, winner, names, verified }) => {
+  const applySnapshot = ({ state, half, count, score, winner, names, verified, stance = 0 }) => {
     const store = getStore();
     if (state === 'waiting' || state === 'loading') {
       show(state);
@@ -77,6 +77,7 @@ export function createWatching({ watchId, getStore, send, closeConnection, cance
     store.setInningHalf(half);
     store.setCount(count);
     store.setScore(score);
+    store.setStance(stance);
     if (state === 'game_over') {
       store.setWinner(winner);
       finish();

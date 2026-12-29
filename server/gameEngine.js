@@ -44,28 +44,48 @@ const SWING_REACH = 0.225;
 const ZONE_HALF_WIDTH = 0.3;
 const ZONE_HALF_HEIGHT = 0.35;
 
-const clampUnit = (value) => Math.min(Math.max(value, -1), 1);
+// 打者的站位：-4 到 4 的整數，0 是正中間，正數靠近本壘（右打時即畫面右側、targetX 正向）。
+// 框中心的左右範圍寬 62.5 公分，中心跟著站位移動，兩端 ±21.25 公分；同樣與 hitZone.js 一致
+const STANCE_MAX = 4;
+const STANCE_STEP = 0.2125 / STANCE_MAX;
+const SWING_HALF_WIDTH = 0.3125;
+
+const isValidStance = (stance) => Number.isInteger(stance) && Math.abs(stance) <= STANCE_MAX;
+
+const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
+const clampUnit = (value) => clamp(value, -1, 1);
 
 /**
  * 把揮棒的框中心限制在範圍內，超出時取範圍上最近的點。不修改傳入的物件。
+ * 範圍是兩個條件的交集：離好球帶邊緣不超過 SWING_REACH，而且左右在這個站位搆得到的寬度內。
  * @param {object | null} swing 揮棒資料
+ * @param {number} [stance] 伺服器記錄的站位
  * @returns {object | null} 範圍內、沒揮棒或落點不是有限數字時傳回原物件（後者由 resolveAtBat 判揮空）
  */
-function limitSwing(swing) {
+function limitSwing(swing, stance = 0) {
   if (!swing) return swing;
   const { directionX, directionY } = swing;
   // 好球帶外的部分（公尺）
   const overX = (directionX - clampUnit(directionX)) * ZONE_HALF_WIDTH;
   const overY = (directionY - clampUnit(directionY)) * ZONE_HALF_HEIGHT;
   const distance = Math.hypot(overX, overY);
-  // 字串之類的值會被上面的運算轉成數字，要另外排除；容許浮點誤差，限制過的值再限制一次才不會變
-  if (!Number.isFinite(directionX) || !Number.isFinite(directionY) || !(distance > SWING_REACH + 1e-9)) return swing;
-  const scale = SWING_REACH / distance;
-  return {
-    ...swing,
-    directionX: clampUnit(directionX) + (overX * scale) / ZONE_HALF_WIDTH,
-    directionY: clampUnit(directionY) + (overY * scale) / ZONE_HALF_HEIGHT,
-  };
+  // 字串之類的值會被上面的運算轉成數字，要另外排除
+  if (!Number.isFinite(directionX) || !Number.isFinite(directionY)) return swing;
+  // 先限制離好球帶的距離；容許浮點誤差，限制過的值再限制一次才不會變
+  const scale = distance > SWING_REACH + 1e-9 ? SWING_REACH / distance : 1;
+  let x = scale === 1 ? directionX : clampUnit(directionX) + (overX * scale) / ZONE_HALF_WIDTH;
+  let y = scale === 1 ? directionY : clampUnit(directionY) + (overY * scale) / ZONE_HALF_HEIGHT;
+
+  const center = stance * STANCE_STEP;
+  const minX = (center - SWING_HALF_WIDTH) / ZONE_HALF_WIDTH;
+  const maxX = (center + SWING_HALF_WIDTH) / ZONE_HALF_WIDTH;
+  if (x < minX - 1e-9 || x > maxX + 1e-9) {
+    // 超出站位的寬度：停在那一側的邊上，高低再限制在這條邊上離好球帶不超過 SWING_REACH 的範圍
+    x = clamp(x, minX, maxX);
+    const maxY = 1 + Math.sqrt(SWING_REACH ** 2 - ((x - clampUnit(x)) * ZONE_HALF_WIDTH) ** 2) / ZONE_HALF_HEIGHT;
+    y = clamp(directionY, -maxY, maxY);
+  }
+  return x === directionX && y === directionY ? swing : { ...swing, directionX: x, directionY: y };
 }
 
 function isValidSwing({ timing, directionX, directionY, power }) {
@@ -87,11 +107,12 @@ function isValidPitch({ pitchType, targetX, targetY, speed }) {
  * 判定一球的結果。
  * @param {{ type: string, targetX: number, targetY: number }} pitch targetX/Y 是好球帶正規化座標，-1~1 內為好球
  * @param {{ timing: number, directionX: number, directionY: number, power: number } | null} swing 沒揮棒為 null；欄位不合法時判揮空
+ * @param {number} [stance] 打者的站位
  * @returns {{ outcome: string, label: string, play?: object }}
  *   outcome 為 'strike'|'ball'|'foul'|'hit'|'home_run'|'fly_out'|'ground_out'；
  *   play 是球飛出去的路徑（見 battedBall.js），球沒有飛出去時沒有這個欄位
  */
-function resolveAtBat(pitch, swing) {
+function resolveAtBat(pitch, swing, stance = 0) {
   const inStrikeZone = Math.abs(pitch.targetX) <= 1 && Math.abs(pitch.targetY) <= 1;
 
   if (!swing) {
@@ -104,7 +125,7 @@ function resolveAtBat(pitch, swing) {
   if (!isValidSwing(swing)) return miss;
 
   // timing: 0(太早) ~ 1(完美) ~ 2(太晚)；directionX/Y 是打擊框中心，與落點同一個座標
-  const { directionX, directionY } = limitSwing(swing);
+  const { directionX, directionY } = limitSwing(swing, stance);
   const timingError = swing.timing - 1;
   const errorX = directionX - pitch.targetX;
   const errorY = directionY - pitch.targetY;
@@ -185,5 +206,5 @@ function determineWinner(score) {
 }
 
 module.exports = {
-  initialCount, isValidPitch, isValidSwing, limitSwing, resolveAtBat, applyResult, determineWinner, PITCH_TYPES, SWING_REACH,
+  initialCount, isValidPitch, isValidSwing, limitSwing, resolveAtBat, applyResult, determineWinner, PITCH_TYPES, SWING_REACH, STANCE_MAX, isValidStance,
 };

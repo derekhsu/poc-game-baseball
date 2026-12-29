@@ -1,11 +1,23 @@
 // 打者的站位與揮棒姿勢的換算（純函式，不碰 DOM，可直接以 node 執行）。
 // 揮棒時讓棒身掃過打擊框。只跟著框，不看球，不判斷有沒有打中。
-import { clampSwingTarget } from './hitZone.js';
+import { clampSwingTarget, getStanceShift } from './hitZone.js';
 import { SWING_CONTACT_SEC } from './pitchTiming.js';
 import { getArrivalPoint } from './strikeZone.js';
 
 /** 打者的站位。動畫是右打（左腳朝投手、胸口朝 +x），所以站在本壘的 -x 側 */
 export const BATTER_STANCE = { position: [-1.18, 0, 0.5], rotation: Math.PI };
+
+/** 換站位時移過去的時間（秒） */
+export const STANCE_MOVE_SEC = 0.12;
+
+/**
+ * 換站位途中打者的左右位移（公尺）。只由時間推算。
+ * @param {{ from: number, to: number, startedAt: number }} move 位移與開始的毫秒時間
+ */
+export function getStanceX({ from, to, startedAt }, now) {
+  const t = Math.min(Math.max((now - startedAt) / (STANCE_MOVE_SEC * 1000), 0), 1);
+  return t === 1 ? to : from + (to - from) * t * t * (3 - 2 * t);
+}
 
 export const CLIP_FPS = 30;
 export const HIT_FRAMES = 60; // 打擊動畫只取到收棒站穩（第 2 秒），後段會跑離原位，回待機時像滑回來
@@ -46,15 +58,17 @@ const smooth = (t) => t * t * (3 - 2 * t);
  * 擊球那一刻要加上的姿勢，由 swingRig.js 套到骨架上。
  * @param {'hit' | 'strike'} clip 揮棒動畫
  * @param {{ targetX: number, targetY: number } | null} aim 打擊框中心
+ * @param {number} [stance] 打者的站位；姿勢從站位算起，回傳值不含站位本身的位移
  * @returns {{ lean: number, hip: number, drop: number, hands: number, body: number }} lean 是上半身繞世界 z 軸的角度
  *   （弧度，正為後仰）；其餘單位公尺：hip 髖部往 +x、drop 髖部下沉、hands 舉手、body 整個人往 +x。
  *   沒有框或算不出有限數字時都是 0
  */
-export function getSwingPose(clip, aim) {
+export function getSwingPose(clip, aim, stance = 0) {
   const contact = SWING_CONTACT_POSE[clip];
   if (!contact || !Number.isFinite(aim?.targetX) || !Number.isFinite(aim?.targetY)) return REST;
-  const { targetX, targetY } = clampSwingTarget(aim);
-  const [x, y] = getArrivalPoint(targetX, targetY);
+  const { targetX, targetY } = clampSwingTarget(aim, stance);
+  const [arrivalX, y] = getArrivalPoint(targetX, targetY);
+  const x = arrivalX - getStanceShift(stance); // 換到量測姿勢時的站位來算
   const { pivot, head } = contact;
   const below = head[1] - y; // 比原本的擊球高度低多少
   const hands = clamp(-below * HAND_RATE, 0, MAX_HANDS);

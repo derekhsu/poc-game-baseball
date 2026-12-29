@@ -274,6 +274,13 @@ async function openPage(http, out, name, { url, W, H, focus = true, before, isol
       const button = type === 'mouseMoved' && !pressed ? 'none' : 'left';
       return cdp('Input.dispatchMouseEvent', { type, x, y, button, buttons: pressed ? 1 : 0, clickCount: 1 });
     },
+    /** 按下或放開一個鍵；type 是 'keyDown' 或 'keyUp'，code 例如 'KeyA'、'ArrowRight' */
+    key: (type, code) => cdp('Input.dispatchKeyEvent', { type, code, key: code.replace('Key', '').toLowerCase() }),
+    /** 點一下鍵盤 */
+    async tap(code) {
+      await page.key('keyDown', code);
+      await page.key('keyUp', code);
+    },
     async click(x, y) {
       await page.mouse('mouseMoved', x, y);
       await page.mouse('mousePressed', x, y);

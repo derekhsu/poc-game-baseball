@@ -43,6 +43,7 @@ export const useGameStore = create((set) => ({
   swingStartedAt: null, // 開始播 batterSwing 的 performance.now()，兩者一起改；收到結果時用來算球何時離棒
   swingAim: null,       // { targetX, targetY }，batterSwing 的打擊框中心；打者取自自己的滑鼠，其他人取自 hit:result，沒有就用原本的姿勢
   practiceSwing: null,  // { seq, startedAt, aim }，打者的試揮，只有自己看得到；正式揮棒、換局與新的一場時清掉（播完不清，見 getShownSwing）
+  stance: 0,            // 打者的站位 -4 到 4；投球後以伺服器送來的值為準，換局歸零
   incomingPitch: null,  // { pitchType, targetX, targetY, speed, startedAt }，startedAt 為收到這一球的 performance.now()
 
   setConnectionStatus: (status, reason = '') => set({
@@ -96,6 +97,7 @@ export const useGameStore = create((set) => ({
   }),
   startPracticeSwing: (aim) => set({ practiceSwing: { seq: ++practiceSeq, startedAt: performance.now(), aim } }),
   clearPracticeSwing: () => set({ practiceSwing: null }),
+  setStance: (stance) => set({ stance }),
   setIncomingPitch: (pitch) => set({ incomingPitch: pitch }),
   setInningHalf: (half) => set({ inningHalf: half }),
   resetCount: () => set({ count: { strikes: 0, balls: 0, outs: 0 } }),
@@ -119,6 +121,7 @@ export const useGameStore = create((set) => ({
     swingStartedAt: null,
     swingAim: null,
     practiceSwing: null,
+    stance: 0,
     incomingPitch: null,
     isPublic: false,
     opponentLeft: false,

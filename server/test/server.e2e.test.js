@@ -46,8 +46,9 @@ describe('端對端：走完一場比賽', { timeout: SUITE_TIMEOUT_MS }, () => 
       targetX: 0,
       targetY: 0,
       speed: 0.8,
+      stance: 0,
     });
-    assert.deepEqual(await pitcher.next(), { type: 'pitch:confirmed' });
+    assert.deepEqual(await pitcher.next(), { type: 'pitch:confirmed', stance: 0 });
   }
 
   // 雙方都應依序收到 hit:result 與 count:update；球飛出去時 extra 帶 play

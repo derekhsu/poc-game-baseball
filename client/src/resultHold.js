@@ -27,7 +27,7 @@ export function getHoldTimes({ outcome, play }) {
 // 停留期間要等的訊息。計數（count:update）只有球飛出去時才等，其餘立刻更新
 const WAITING_TYPES = new Set(['inning:switch', 'game:over', 'pitch:incoming']);
 // 已經有訊息在排隊時，這些也要跟著排，順序才不會顛倒。其餘（斷線、新的一場等）一律立刻處理
-const ORDERED_TYPES = new Set([...WAITING_TYPES, 'pitch:confirmed', 'hit:result', 'count:update']);
+const ORDERED_TYPES = new Set([...WAITING_TYPES, 'pitch:confirmed', 'hit:result', 'count:update', 'batter:moved']);
 
 /**
  * @param {object} options

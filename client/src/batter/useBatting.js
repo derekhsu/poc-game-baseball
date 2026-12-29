@@ -5,8 +5,8 @@ import { useGameStore } from '../store/useGameStore';
 import { getArrivalDelay, getNoSwingDelay } from '../scene/pitchPath';
 import { getSecondsSinceRelease } from '../scene/pitchTiming';
 import { getHitBox, screenToTarget, targetToScreen } from '../scene/batterView';
-import { getChargePower, resolveRelease } from './swingInput';
-import { getPower } from '../scene/hitZone';
+import { canCharge, getChargePower, resolveRelease } from './swingInput';
+import { canMoveStance } from './stanceMove';
 
 const LEFT_BUTTON = 0;
 const LEFT_BUTTON_MASK = 1; // MouseEvent.buttons 中代表左鍵的位元
@@ -18,7 +18,7 @@ function measureView() {
 }
 
 // phase: 'ready' → 'charging'（按住）→ 'locked'（已放開揮棒，框停在原位）
-// 沒揮棒而自動判定時為 'no_swing'
+// 沒揮棒而自動判定時為 'no_swing'；手還按著就留在 'charging'
 // 等投手投球時也能按住放開試揮：phase 只走 'ready' 與 'charging'，不送訊息，也不算回應任何一球
 export function useBatting() {
   const [phase, setPhase] = useState('ready');
@@ -32,7 +32,8 @@ export function useBatting() {
   const animRef = useRef(null);
   const swingTimer = useRef(null); // 已揮棒、等球到本壘才送出
   const answeredPitch = useRef(null); // 已回應（揮棒或沒揮棒）的那一球，以 incomingPitch 物件辨識
-  const { gameState, incomingPitch, resultHold, activePlay } = useGameStore();
+  const swungPitch = useRef(null); // 其中以揮棒回應的那一球
+  const { gameState, incomingPitch, resultHold, activePlay, stance } = useGameStore();
 
   // 打擊框一開始就要顯示，所以掛載時先量一次
   useLayoutEffect(() => {
@@ -51,44 +52,48 @@ export function useBatting() {
   }, []);
 
   // 事件處理用：直接讀 store 的最新值
-  const canPracticeNow = useCallback(() => isPracticeTime(useGameStore.getState()), []);
+  // 可以試揮的時候就是可以移動站位的時候：投手投出前
+  const canPracticeNow = useCallback(() => canMoveStance(useGameStore.getState()), []);
 
-  // 按著而且有球可以打、或可以試揮時開始蓄力
+  // 按著就蓄力，大字停留中也是（不蓄力的情況見 canCharge）
   const startCharging = useCallback(() => {
+    if (pressedAt.current === null || !canCharge(useGameStore.getState(), swungPitch.current)) return;
     const pitch = getOpenPitch();
-    if ((!pitch && !canPracticeNow()) || pressedAt.current === null) return;
     cancelAnimationFrame(animRef.current);
     const tick = () => {
       const now = performance.now();
-      // 試揮沒有球，蓄力從按下起算
-      setPower(pitch ? getChargePower(pitch, pressedAt.current, now) : getPower((now - pressedAt.current) / 1000));
+      setPower(getChargePower(pressedAt.current, now));
       setIsReleased(pitch !== null && getSecondsSinceRelease(pitch.startedAt, now) >= 0);
       animRef.current = requestAnimationFrame(tick);
     };
     tick();
     setPhase('charging');
-  }, [getOpenPitch, canPracticeNow]);
+  }, [getOpenPitch]);
 
-  // 放掉這次按下，回到可以再按的狀態；這一球仍可回應
+  // 放掉這次按下，回到可以再按的狀態；還沒回應的球仍可回應
   const cancelPress = useCallback(() => {
     pressedAt.current = null;
-    if (!getOpenPitch() && !canPracticeNow()) return; // 沒在蓄力：已揮棒的框要停在原位
+    const state = useGameStore.getState();
+    if (!canCharge(state, swungPitch.current)) return; // 沒在蓄力：已揮棒的框要停在原位
     cancelAnimationFrame(animRef.current);
     setPower(0);
-    setPhase('ready');
-  }, [getOpenPitch, canPracticeNow]);
+    // 沒揮而自動判定、結果還沒到時，回到「等待判定」
+    const isWaiting = state.gameState === 'ball_in_flight' && !state.resultHold && state.incomingPitch === answeredPitch.current;
+    setPhase(isWaiting ? 'no_swing' : 'ready');
+  }, []);
 
   const handleNoSwing = useCallback(() => {
     const pitch = getOpenPitch();
     if (!pitch) return;
     answeredPitch.current = pitch;
-    pressedAt.current = null; // 這次按住已經用掉，一直按到下一球也不算，要放開再按
-    cancelAnimationFrame(animRef.current);
     send('pitch:no_swing');
+    // 仍按著時不清 pressedAt，蓄力畫面維持到下一球；提示跟著改，所以要重畫
+    if (pressedAt.current !== null) return setIsReleased(false);
+    cancelAnimationFrame(animRef.current);
     setPhase('no_swing');
   }, [getOpenPitch]);
 
-  // 輪到投手時重置。不清 pressedAt：等球時先按住也算，結果停留結束時接著蓄力（試揮）
+  // 輪到投手時重置。不清 pressedAt：還按著的話，結果停留結束時接著蓄力
   useEffect(() => {
     if (gameState !== 'pitcher_turn') return;
     setPhase('ready');
@@ -116,11 +121,12 @@ export function useBatting() {
     const swing = (e, { timing, power }) => {
       const pitch = getOpenPitch();
       const rect = measureView();
-      const target = rect && screenToTarget({ x: e.clientX - rect.left, y: e.clientY - rect.top }, rect);
+      const target = rect && screenToTarget({ x: e.clientX - rect.left, y: e.clientY - rect.top }, rect, useGameStore.getState().stance);
       if (!target) return cancelPress(); // 換算不出落點就不揮，由自動判定回應
       const attempt = { timing, directionX: target.targetX, directionY: target.targetY, power };
       // 放開就算已回應，之後的操作與自動判定都不會再送；球到本壘才送出，晚揮則立即送出
       answeredPitch.current = pitch;
+      swungPitch.current = pitch;
       pressedAt.current = null;
       cancelAnimationFrame(animRef.current);
       setPower(power);
@@ -142,7 +148,7 @@ export function useBatting() {
     // 試揮：只在自己的畫面揮一次，位置一樣跟著框。不送訊息、不碰 answeredPitch
     const practice = (e) => {
       const rect = measureView();
-      const target = rect && screenToTarget({ x: e.clientX - rect.left, y: e.clientY - rect.top }, rect);
+      const target = rect && screenToTarget({ x: e.clientX - rect.left, y: e.clientY - rect.top }, rect, useGameStore.getState().stance);
       cancelPress();
       if (target) useGameStore.getState().startPracticeSwing(target);
     };
@@ -161,7 +167,8 @@ export function useBatting() {
       const release = resolveRelease(getOpenPitch(), pressedAt.current, e.timeStamp, canPracticeNow());
       if (release.action === 'swing') swing(e, release);
       else if (release.action === 'practice') practice(e);
-      else if (release.action === 'cancel') cancelPress();
+      // 取消與忽略都要放掉這次按下：手已經放開，之後不可自己接著蓄力
+      else cancelPress();
     };
 
     const onMouseMove = (e) => {
@@ -192,26 +199,22 @@ export function useBatting() {
     };
   }, [getOpenPitch, startCharging, cancelPress, canPracticeNow]);
 
-  // 這一球還沒有結果；結果出來後框立刻恢復大小並跟著游標，不等上面的重置
+  // 這一球還沒有結果；結果出來後沒按著的框立刻恢復大小並跟著游標，不等上面的重置
   const isPitchLive = gameState === 'ball_in_flight' && !resultHold;
-  const canPractice = isPracticeTime({ gamePhase: 'playing', gameState, resultHold, activePlay });
-  const shownPhase = isPitchLive || (canPractice && phase === 'charging') ? phase : 'ready';
-  const hitBox = view && getBox(view, shownPhase === 'locked' ? lockedTarget : null, cursor, shownPhase === 'ready' ? 0 : power);
+  const canPractice = canMoveStance({ gamePhase: 'playing', gameState, resultHold, activePlay });
+  const shownPhase = isPitchLive || phase === 'charging' ? phase : 'ready';
+  const hasOpenPitch = isPitchLive && incomingPitch !== answeredPitch.current; // 蓄力中：有球可以打嗎
+  const hitBox = view && getBox(view, shownPhase === 'locked' ? lockedTarget : null, cursor, shownPhase === 'ready' ? 0 : power, stance);
 
-  return { phase: shownPhase, isPitchLive, canPractice, isReleased, power, hitBox };
-}
-
-// 可以試揮的時候：等投手投球，而且上一球的大字與球都結束了（判定後 gameState 會立刻變回 pitcher_turn）
-function isPracticeTime({ gamePhase, gameState, resultHold, activePlay }) {
-  return gamePhase === 'playing' && gameState === 'pitcher_turn' && !resultHold && !activePlay;
+  return { phase: shownPhase, isPitchLive, hasOpenPitch, canPractice, isReleased, power, hitBox };
 }
 
 // 打擊框在遊戲畫面上的位置與大小，大小等於伺服器判定打進場內的範圍。
 // 位置依序取：揮棒的落點、游標指到的落點、好球帶中央（滑鼠還沒動過）
-function getBox(view, lockedTarget, cursor, power) {
+function getBox(view, lockedTarget, cursor, power, stance) {
   // 游標超出揮得到的範圍時框停在邊緣，和送出的落點同一個值
   const target = lockedTarget
-    ?? (cursor ? screenToTarget({ x: cursor.x - view.left, y: cursor.y - view.top }, view) : { targetX: 0, targetY: 0 });
+    ?? (cursor ? screenToTarget({ x: cursor.x - view.left, y: cursor.y - view.top }, view, stance) : { targetX: 0, targetY: 0 });
   if (!target) return null;
   const center = targetToScreen(target.targetX, target.targetY, view);
   const size = getHitBox(center, view, power);

@@ -19,7 +19,7 @@ describe('toSwingRecord', () => {
     assert.deepEqual(toSwingRecord(ROOM, swing, { outcome: 'hit', play: {} }, TIME), {
       time: '2027-01-01T00:00:00.000Z', match: 'm-1', batter: 'guest', pitch: 'slider', speed: 0.512,
       targetX: 0.25, targetY: -0.5, swung: true, timingMs: -50, errorX: 0.1, errorY: 0.1, power: 0.5,
-      outcome: 'hit', inPlay: true,
+      stance: 0, outcome: 'hit', inPlay: true,
     });
   });
 

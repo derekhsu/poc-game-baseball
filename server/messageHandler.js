@@ -3,7 +3,7 @@ const { createMatchState, removeGuest, createRoom, countRooms, getJoinError, joi
 const { announceStart, setSpectating, spectate, stopWatching, endSpectating } = require('./spectators');
 const { setIdentity } = require('./nickname');
 const { setPublic, relist } = require('./publicRooms');
-const { isValidPitch, isValidSwing, limitSwing, resolveAtBat, applyResult, determineWinner } = require('./gameEngine');
+const { isValidPitch, isValidStance, isValidSwing, limitSwing, resolveAtBat, applyResult, determineWinner } = require('./gameEngine');
 
 // 由 gameServer.js 在啟動時設定；單元測試不設定就沒有上限，也不記錄
 let maxRooms = Infinity;
@@ -104,6 +104,16 @@ function handleMessage(ws, msg) {
     case 'room:rematch':
       requestRematch(ws);
       break;
+    case 'batter:move': {
+      // 只有投手投出前可以移動；不合法或沒變就忽略，不必通知
+      const room = getRoomByWs(ws);
+      if (!room || room.batter !== ws || room.state !== 'pitcher_turn') return;
+      if (!isValidStance(msg.stance) || msg.stance === room.stance) return;
+      room.stance = msg.stance;
+      sendTo(room.pitcher, 'batter:moved', { stance: room.stance });
+      sendToSpectators(room, 'batter:moved', { stance: room.stance });
+      break;
+    }
     case 'pitch:throw': {
       const room = getRoomByWs(ws);
       if (!room || room.pitcher !== ws || room.state !== 'pitcher_turn') return;
@@ -112,9 +122,10 @@ function handleMessage(ws, msg) {
       room.currentPitch = { type: msg.pitchType, targetX: msg.targetX, targetY: msg.targetY, speed: msg.speed };
       room.state = 'ball_in_flight';
       room.hasPitched = true;
-      const incoming = { pitchType: msg.pitchType, targetX: msg.targetX, targetY: msg.targetY, speed: msg.speed };
+      // 站位隨球路送出：投出瞬間才送到的移動不算，打者以這個值為準
+      const incoming = { pitchType: msg.pitchType, targetX: msg.targetX, targetY: msg.targetY, speed: msg.speed, stance: room.stance };
       sendTo(room.batter, 'pitch:incoming', incoming);
-      sendTo(room.pitcher, 'pitch:confirmed', {});
+      sendTo(room.pitcher, 'pitch:confirmed', { stance: room.stance });
       sendToSpectators(room, 'pitch:incoming', incoming); // 與打者同時，不會更早知道球路
       break;
     }
@@ -184,9 +195,9 @@ function startWhenLoaded(room) {
  * @returns {void}
  */
 function resolvePitch(room, attempt) {
-  const swing = limitSwing(attempt); // 判定、紀錄與送出的揮棒位置都用限制過的值
+  const swing = limitSwing(attempt, room.stance); // 站位只看伺服器記的；判定、紀錄與送出的揮棒位置都用限制過的值
   const pitch = room.currentPitch;
-  const result = resolveAtBat(pitch, swing);
+  const result = resolveAtBat(pitch, swing, room.stance);
   const { outcome, label, play } = result;
   onPitchResolved(room, swing, result);
   const { count, event } = applyResult(room.count, outcome, room.battingSeat);
@@ -219,6 +230,7 @@ function handleInningOver(room) {
     room.count.outs = 0;
     room.count.strikes = 0;
     room.count.balls = 0;
+    room.stance = 0;
     const tmp = room.pitcher;
     room.pitcher = room.batter;
     room.batter = tmp;

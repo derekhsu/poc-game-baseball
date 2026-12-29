@@ -8,7 +8,8 @@ import { PITCH_CLIP_RELEASE, SWING_CLIP_START, SWING_FADE_SEC, getFrameTime, get
 import { TEAMS, disposePlayer, dressPlayer } from './playerModel';
 import { equipPlayer } from './playerGear';
 import { getPlayerModel } from './playerAssets';
-import { CLIP_FPS, HIT_FRAMES, getPoseWeight, getSwingPose } from './swingPose';
+import { CLIP_FPS, HIT_FRAMES, getPoseWeight, getStanceX, getSwingPose } from './swingPose';
+import { getStanceShift } from './hitZone';
 import { createSwingRig } from './swingRig';
 
 const PITCHER_READY_FRAMES = 6; // 投球動畫開頭站著不動的格數
@@ -22,10 +23,11 @@ const FADE_SEC = 0.3; // 一般動作之間的淡入淡出
  * @param {object | null} [swing] 打者這一次的揮棒：{ key, startedAt, aim, returnSec? }，見 getShownSwing。
  *   key 換了就重播；aim 是打擊框中心，沒有就用原本的姿勢；returnSec 是播完淡回待機的秒數
  * @param {number} [pitchStartedAt] - 這一球的時鐘起點（incomingPitch.startedAt），只有投手需要
+ * @param {number} [stance] - 打者的站位，左右移動的格數（見 hitZone.js）
  * @param {Array} position - [x, y, z]
  * @param {number} rotation - Y 軸旋轉角度（弧度）
  */
-export default function Character({ role, seat, animationState = 'idle', swing = null, pitchStartedAt, position = [0, 0, 0], rotation = 0 }) {
+export default function Character({ role, seat, animationState = 'idle', swing = null, pitchStartedAt, stance = 0, position = [0, 0, 0], rotation = 0 }) {
   const groupRef = useRef();
   const activeAction = useRef(null); // 目前播放中（或正在淡入）的動畫
   const playedSeat = useRef(seat); // 上次切換動畫時的席位，用來認出換局
@@ -98,12 +100,21 @@ export default function Character({ role, seat, animationState = 'idle', swing =
 
   const { actions, mixer } = useAnimations(animations, groupRef);
 
-  // 揮棒跟著打擊框（見 swingPose.js）。要宣告在 useAnimations 之後，同樣優先序才會排在 mixer 之後
+  const stanceMove = useRef(null); // 目前這一次換站位 { seat, from, to, startedAt }
+
+  // 站位與揮棒跟著打擊框（見 swingPose.js）。要宣告在 useAnimations 之後，同樣優先序才會排在 mixer 之後
   useFrame((state) => {
     if (role !== 'batter') return;
-    const weight = swing ? getPoseWeight((getFrameTime(state) - swing.startedAt) / 1000) : 0;
-    const pose = getSwingPose(animationState, swing?.aim);
-    groupRef.current.position.x = position[0] + pose.body * weight;
+    const now = getFrameTime(state);
+    const shift = getStanceShift(stance);
+    let move = stanceMove.current;
+    // 剛掛載或換人打擊時直接就位，不滑過去
+    if (move?.seat !== seat) move = { seat, from: shift, to: shift, startedAt: now };
+    else if (move.to !== shift) move = { seat, from: getStanceX(move, now), to: shift, startedAt: now };
+    stanceMove.current = move;
+    const weight = swing ? getPoseWeight((now - swing.startedAt) / 1000) : 0;
+    const pose = getSwingPose(animationState, swing?.aim, stance);
+    groupRef.current.position.x = position[0] + getStanceX(move, now) + pose.body * weight;
     rig.apply(pose, weight);
   });
 

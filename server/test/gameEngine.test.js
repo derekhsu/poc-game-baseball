@@ -641,17 +641,22 @@ describe('揮棒範圍：框中心離好球帶邊緣 22.5 公分以內', () => {
   const HALF_HEIGHT = 0.35;
 
   it('超出範圍的框中心拉回最近的邊緣再判定', () => {
-    // 正左右最遠 1.75：對 1.6 的球，瞄再遠也和瞄在 1.75 一樣
-    assert.ok(isInPlay(resolveAtBat(pitchAt(1.6, 0), swingAt({ directionX: 9 }))));
+    // 站在正中間時左右最遠 31.25 公分：對 1.5 的球仍打得到
+    assert.ok(isInPlay(resolveAtBat(pitchAt(1.5, 0), swingAt({ directionX: 9 }))));
     assert.ok(isInPlay(resolveAtBat(pitchAt(0, -1.6), swingAt({ directionY: -9 }))));
     assert.deepEqual(resolveAtBat(pitchAt(0, 0), swingAt({ directionX: 9 })), { outcome: 'strike', label: 'STRIKE!' });
   });
 
-  it('投手投得到的每一顆壞球（±1.6）仍打得到', () => {
-    for (const x of [-1.6, 0, 1.6]) {
+  it('高低投得到的壞球（±1.6）仍打得到；左右最遠的要換站位', () => {
+    for (const x of [-1.5, 0, 1.5]) {
       for (const y of [-1.6, 0, 1.6]) {
         assert.ok(isInPlay(resolveAtBat(pitchAt(x, y), swingAt({ directionX: x, directionY: y }))), `${x},${y}`);
       }
+    }
+    for (const x of [-1.6, 1.6]) {
+      const swing = swingAt({ directionX: x });
+      assert.ok(!isInPlay(resolveAtBat(pitchAt(x, 0), swing)));
+      assert.ok(isInPlay(resolveAtBat(pitchAt(x, 0), swing, Math.sign(x))));
     }
   });
 

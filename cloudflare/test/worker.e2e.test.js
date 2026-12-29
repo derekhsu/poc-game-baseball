@@ -138,9 +138,11 @@ describe('Cloudflare 本機模擬', { timeout: 60000 }, () => {
       assert.equal((await client.next()).type, 'game:ready');
       assert.equal((await client.next()).type, 'room:spectating');
     }
+    guest.send('batter:move', { stance: 2 });
+    for (const client of [host, spectator]) assert.deepEqual(await client.next(), { type: 'batter:moved', stance: 2 });
     host.send('pitch:throw', PITCH);
-    assert.equal((await guest.next()).type, 'pitch:incoming');
-    assert.deepEqual(await spectator.next(), { type: 'pitch:incoming', ...PITCH });
+    assert.equal((await guest.next()).stance, 2);
+    assert.deepEqual(await spectator.next(), { type: 'pitch:incoming', ...PITCH, stance: 2 });
     guest.send('pitch:no_swing');
     assert.deepEqual(await spectator.next(), await guest.next());
     assert.deepEqual(await spectator.next(), await guest.next());

@@ -29,6 +29,7 @@ function toSwingRecord(room, swing, { outcome, play }, time = new Date()) {
     errorX: toNumber(swing?.directionX - targetX, 3), // 打擊框中心減落點，單位同 targetX
     errorY: toNumber(swing?.directionY - targetY, 3),
     power: toNumber(swing?.power, 3),
+    stance: room.stance ?? 0, // 打者的站位 -4 到 4，正數靠近本壘；加入這一欄之前的紀錄沒有，分析時當 0
     outcome,
     inPlay: play !== undefined,
   };

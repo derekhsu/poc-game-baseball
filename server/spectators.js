@@ -19,6 +19,7 @@ function getSnapshot(room) {
     ...(verified && { verified }),
     count: { strikes, balls, outs },
     score,
+    stance: room.stance,
     winner: room.state === 'game_over' ? determineWinner(score) : null,
   };
 }

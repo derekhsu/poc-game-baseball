@@ -137,7 +137,7 @@ describe('進場', () => {
   it('等待時進場，之後依序收到載入中、開始的快照；玩家得知人數', () => {
     const { host, room, watchId } = env.openRoom();
     const spectator = env.watch(watchId);
-    const state = { type: 'spectate:state', half: 'top', count: COUNT, score: { host: 0, guest: 0 }, winner: null, names: { host: null, guest: null } };
+    const state = { type: 'spectate:state', half: 'top', count: COUNT, score: { host: 0, guest: 0 }, winner: null, names: { host: null, guest: null }, stance: 0 };
     assert.deepEqual(lastMessage(spectator), { ...state, state: 'waiting' });
     assert.equal(lastMessage(host).watching, 1);
 
@@ -229,7 +229,7 @@ describe('轉送', () => {
     }
     host.say('pitch:throw', PITCH);
     assert.deepEqual(order, ['guest', 'host', 'spectator']);
-    assert.deepEqual(lastMessage(spectator), { type: 'pitch:incoming', ...PITCH });
+    assert.deepEqual(lastMessage(spectator), { type: 'pitch:incoming', ...PITCH, stance: 0 });
 
     guest.say('swing:attempt', { timing: 1, directionX: 0.2, directionY: 0, power: 0 });
     for (let i = 0; i < 18; i += 1) playStrike(room);
