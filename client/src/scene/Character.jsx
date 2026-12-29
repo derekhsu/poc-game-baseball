@@ -8,10 +8,10 @@ import { PITCH_CLIP_RELEASE, SWING_CLIP_START, SWING_FADE_SEC, getFrameTime, get
 import { TEAMS, disposePlayer, dressPlayer } from './playerModel';
 import { equipPlayer } from './playerGear';
 import { getPlayerModel } from './playerAssets';
+import { CLIP_FPS, HIT_FRAMES, getPoseWeight, getSwingPose } from './swingPose';
+import { createSwingRig } from './swingRig';
 
-const CLIP_FPS = 30;
 const PITCHER_READY_FRAMES = 6; // 投球動畫開頭站著不動的格數
-const HIT_FRAMES = 60; // 打擊動畫只取到收棒站穩（第 2 秒），後段會跑離原位，回待機時像滑回來
 const FADE_SEC = 0.3; // 一般動作之間的淡入淡出
 
 /**
@@ -19,14 +19,17 @@ const FADE_SEC = 0.3; // 一般動作之間的淡入淡出
  * @param {string} role - 'pitcher' | 'batter'
  * @param {'host' | 'guest'} seat - 扮演這個角色的玩家席位，決定隊伍顏色與背號
  * @param {string} animationState - 'idle' | 'pitch' | 'hit' | 'strike'
+ * @param {object | null} [swing] 打者這一次的揮棒：{ key, startedAt, aim, returnSec? }，見 getShownSwing。
+ *   key 換了就重播；aim 是打擊框中心，沒有就用原本的姿勢；returnSec 是播完淡回待機的秒數
  * @param {number} [pitchStartedAt] - 這一球的時鐘起點（incomingPitch.startedAt），只有投手需要
  * @param {Array} position - [x, y, z]
  * @param {number} rotation - Y 軸旋轉角度（弧度）
  */
-export default function Character({ role, seat, animationState = 'idle', pitchStartedAt, position = [0, 0, 0], rotation = 0 }) {
+export default function Character({ role, seat, animationState = 'idle', swing = null, pitchStartedAt, position = [0, 0, 0], rotation = 0 }) {
   const groupRef = useRef();
   const activeAction = useRef(null); // 目前播放中（或正在淡入）的動畫
   const playedSeat = useRef(seat); // 上次切換動畫時的席位，用來認出換局
+  const swingKey = swing?.key;
 
   // 雙方都載入完才會進入比賽畫面，所以這裡一定取得到，而且每次都是同一個物件
   const idleFbx = getPlayerModel('idle');
@@ -88,7 +91,21 @@ export default function Character({ role, seat, animationState = 'idle', pitchSt
     player.setTeam(TEAMS[seat] ?? TEAMS.host);
   }, [player, seat]);
 
+  const rig = useMemo(() => createSwingRig(player.model), [player]);
+
+  // mixer 算出來的值和上次相同時不會重寫骨頭，所以加上去的調整要在它之前（優先序 -1）拿掉，否則每格累積
+  useFrame(() => rig.restore(), -1);
+
   const { actions, mixer } = useAnimations(animations, groupRef);
+
+  // 揮棒跟著打擊框（見 swingPose.js）。要宣告在 useAnimations 之後，同樣優先序才會排在 mixer 之後
+  useFrame((state) => {
+    if (role !== 'batter') return;
+    const weight = swing ? getPoseWeight((getFrameTime(state) - swing.startedAt) / 1000) : 0;
+    const pose = getSwingPose(animationState, swing?.aim);
+    groupRef.current.position.x = position[0] + pose.body * weight;
+    rig.apply(pose, weight);
+  });
 
   // 待機時右手垂在腿邊，球會陷進大腿，所以投球動作開始才顯示手上的球
   useLayoutEffect(() => {
@@ -118,10 +135,14 @@ export default function Character({ role, seat, animationState = 'idle', pitchSt
       activeAction.current = null;
     }
 
-    const play = (name, startAt = 0, fade = FADE_SEC) => {
+    const play = (name, startAt = 0, fade = FADE_SEC, restart = false) => {
       const target = actions[name];
-      // 已經在播就不重來：揮棒播完會先自己回到待機，之後 animationState 才變成 idle
-      if (!target || (target === activeAction.current && target.isRunning())) return;
+      if (!target) return;
+      const isPlaying = target === activeAction.current && target.isRunning();
+      // 已經在播就不重來：揮棒播完會先自己回到待機，之後 animationState 才變成 idle。
+      // 新的一次揮棒（swingKey 換了）要重播
+      if (isPlaying && !restart) return;
+      if (isPlaying) fade = 0; // 重播自己時從 0 淡入會混到模型的原始姿勢
 
       // 其他動畫要用同樣的時間淡出：姿勢是依權重平均的，只縮短淡入仍會混到舊動作
       if (fade > 0) {
@@ -153,13 +174,14 @@ export default function Character({ role, seat, animationState = 'idle', pitchSt
     }
 
     // 揮棒從快掃過本壘的地方播起，播完回到待機
-    play(animationState, swingStart, SWING_FADE_SEC);
+    play(animationState, swingStart, SWING_FADE_SEC, true);
     const onFinished = (event) => {
-      if (event.action === actions[animationState]) play('idle');
+      if (event.action === actions[animationState]) play('idle', 0, swing?.returnSec ?? FADE_SEC);
     };
     mixer.addEventListener('finished', onFinished);
     return () => mixer.removeEventListener('finished', onFinished);
-  }, [animationState, actions, mixer, seat]);
+    // swing 的其他欄位跟著 swingKey 一起換，不可把整個物件放進依賴，每次重繪都會重播
+  }, [animationState, swingKey, actions, mixer, seat]);
 
   return (
     <group ref={groupRef} position={position} rotation={[0, rotation, 0]}>

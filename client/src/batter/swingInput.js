@@ -19,15 +19,18 @@ export function getChargePower(pitch, pressedAt, now) {
 /**
  * 放開左鍵時該做什麼。
  * - swing：揮棒，附上時機與蓄力
+ * - practice：投手還沒投球，揮一次試試看；不送任何訊息
  * - cancel：沒有球可以打或球還沒離手，放掉蓄力，不算回應這一球
  * - ignore：這次按下已經取消或用掉，或球已過本壘（由自動判定回應）
  * @param {object | null} pitch 還沒回應過、正在飛的球；沒有時為 null
  * @param {number | null} pressedAt 按下的時間；沒有有效的按下時為 null
  * @param {number} releasedAt 放開的時間
- * @returns {{ action: 'swing', timing: number, power: number } | { action: 'cancel' } | { action: 'ignore' }}
+ * @param {boolean} [canPractice] 現在可以試揮嗎（等投手投球、沒有結果停留）
+ * @returns {{ action: 'swing', timing: number, power: number } | { action: 'practice' | 'cancel' | 'ignore' }}
  */
-export function resolveRelease(pitch, pressedAt, releasedAt) {
+export function resolveRelease(pitch, pressedAt, releasedAt, canPractice = false) {
   if (pressedAt === null) return { action: 'ignore' };
+  if (!pitch && canPractice) return { action: 'practice' };
   if (!pitch || getSecondsSinceRelease(pitch.startedAt, releasedAt) < 0) return { action: 'cancel' };
   if (getNoSwingDelay(pitch, releasedAt) === 0) return { action: 'ignore' };
   // 輕點時玩家是用按下的那一刻去對球，手指放開的時間不能算成晚揮

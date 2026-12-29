@@ -2,7 +2,8 @@
 // 蓄力換算、打擊框大小與畫面座標換算的測試。
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { getPower, getSwingZone } from '../src/scene/hitZone.js';
+import { SWING_REACH, clampSwingTarget, getPower, getSwingZone } from '../src/scene/hitZone.js';
+import { STRIKE_ZONE } from '../src/scene/strikeZone.js';
 import { BATTER_VIEW, getHitBox, screenToTarget, targetToScreen } from '../src/scene/batterView.js';
 
 const SIZES = [
@@ -51,9 +52,11 @@ describe('batterView', () => {
     for (const size of SIZES) {
       for (let x = -1.6; x <= 1.6; x += 0.4) {
         for (let y = -1.6; y <= 1.6; y += 0.4) {
+          // 四角超出揮得到的範圍，換回來是範圍邊緣的點
+          const expected = clampSwingTarget({ targetX: x, targetY: y });
           const target = screenToTarget(targetToScreen(x, y, size), size);
-          near(target.targetX, x, 1e-6);
-          near(target.targetY, y, 1e-6);
+          near(target.targetX, expected.targetX, 1e-6);
+          near(target.targetY, expected.targetY, 1e-6);
         }
       }
     }
@@ -90,5 +93,64 @@ describe('batterView', () => {
     assert.equal(screenToTarget({ x: NaN, y: 1 }, SIZES[0]), null);
     assert.equal(getHitBox({ x: 1, y: 1 }, none, 0), null);
     assert.ok(BATTER_VIEW.fov > 0);
+  });
+});
+
+describe('打擊框中心的範圍：離好球帶邊緣 22.5 公分以內', () => {
+  const { halfWidth, halfHeight } = STRIKE_ZONE;
+  const clamp = (targetX, targetY) => clampSwingTarget({ targetX, targetY });
+  // 到好球帶邊緣的直線距離（公尺）
+  const distance = ({ targetX, targetY }) => Math.hypot(
+    Math.max(Math.abs(targetX) - 1, 0) * halfWidth,
+    Math.max(Math.abs(targetY) - 1, 0) * halfHeight,
+  );
+
+  it('範圍內原樣不動', () => {
+    for (const [x, y] of [[0, 0], [1, -1], [1.7, 0], [0, -1.6], [1.5, 1.4]]) {
+      assert.deepEqual(clamp(x, y), { targetX: x, targetY: y });
+    }
+  });
+
+  it('正左右最遠 1.75，正上下約 1.643', () => {
+    near(clamp(9, 0).targetX, 1.75, 1e-9);
+    near(clamp(-9, 0).targetX, -1.75, 1e-9);
+    near(clamp(0, 9).targetY, 1 + SWING_REACH / halfHeight, 1e-9);
+    near(clamp(0, -9).targetY, -1.642857, 1e-5);
+  });
+
+  it('角落是圓角：停在離游標最近的點', () => {
+    const corner = clamp(1e9, -1e9);
+    near(distance(corner), SWING_REACH, 1e-6);
+    // 對角 45 度時兩個方向各約 15.9 公分
+    const diagonal = clamp(1 + 1 / halfWidth, 1 + 1 / halfHeight);
+    near((diagonal.targetX - 1) * halfWidth, SWING_REACH / Math.SQRT2, 1e-9);
+    near((diagonal.targetY - 1) * halfHeight, SWING_REACH / Math.SQRT2, 1e-9);
+  });
+
+  it('投手投得到的落點（±1.6）都在打擊框打得到的距離內', () => {
+    const { hitX, hitY } = getSwingZone(0);
+    for (const x of [-1.6, 0, 1.6]) {
+      for (const y of [-1.6, 0, 1.6]) {
+        const aim = clamp(x, y);
+        assert.ok(Math.abs(aim.targetX - x) < hitX && Math.abs(aim.targetY - y) < hitY, `${x},${y}`);
+      }
+    }
+  });
+
+  it('不是有限數字時原樣傳回', () => {
+    assert.deepEqual(clamp(NaN, 0), { targetX: NaN, targetY: 0 });
+    assert.deepEqual(clamp(0, Infinity), { targetX: 0, targetY: Infinity });
+  });
+});
+
+describe('畫面座標換算的落點有範圍', () => {
+  it('游標在畫面角落時停在範圍邊緣', () => {
+    for (const size of SIZES) {
+      for (const cursor of [{ x: 0, y: 0 }, { x: size.width, y: size.height }]) {
+        const target = screenToTarget(cursor, size);
+        assert.deepEqual(target, clampSwingTarget(target));
+        assert.ok(Math.abs(target.targetX) <= 1.75 + 1e-9 && Math.abs(target.targetY) <= 1.643);
+      }
+    }
   });
 });

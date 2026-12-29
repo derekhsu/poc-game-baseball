@@ -9,6 +9,7 @@ import Ball from '../scene/Ball';
 import BallTrail from '../scene/BallTrail';
 import HitBall from '../scene/HitBall';
 import Character from '../scene/Character';
+import { BATTER_STANCE, getShownSwing } from '../scene/swingPose';
 import PitcherCamera from '../scene/PitcherCamera';
 import BatterCamera from '../scene/BatterCamera';
 import FieldCamera from '../scene/FieldCamera';
@@ -21,7 +22,10 @@ import SpectatorBar from './SpectatorBar';
 import SpectatorCount from './SpectatorCount';
 
 export default function Game() {
-  const { role, isSpectator, inningHalf, incomingPitch, gameState, batterSwing, activePlay, lastResult } = useGameStore();
+  const {
+    role, isSpectator, inningHalf, incomingPitch, gameState, activePlay, lastResult,
+    batterSwing, swingStartedAt, swingAim, practiceSwing,
+  } = useGameStore();
   const [fieldPlay, setFieldPlay] = useState(null); // 已經切到球場鏡頭的那一次擊球
   const [view, setView] = useState('pitcher'); // 觀戰者選的視角；玩家的視角由角色決定
 
@@ -38,15 +42,18 @@ export default function Game() {
 
   // 投手動畫狀態：切到球場鏡頭時就回到待機，切回來時已經站好
   const pitcherAnim = gameState === 'ball_in_flight' && !isFieldView ? 'pitch' : 'idle';
-  // 打者動畫狀態：只看這一球有沒有揮棒，不看 gameState（判定後立刻變回 pitcher_turn）。
+  // 打者的揮棒：只看這一球有沒有揮棒，不看 gameState（判定後立刻變回 pitcher_turn）。
   // 打者的畫面在放開時就開始揮，投手的畫面在收到結果時
-  const batterAnim = batterSwing ?? 'idle';
+  const swing = getShownSwing(
+    batterSwing && { name: batterSwing, startedAt: swingStartedAt, aim: swingAim },
+    practiceSwing,
+  );
 
   return (
     <div id="game-canvas" style={{ width: '100vw', height: '100vh', position: 'relative', background: '#1a1a2e' }}>
       <Canvas shadows>
         <Suspense fallback={null}>
-          {isFieldView ? <FieldCamera /> : (role ?? view) === 'pitcher' ? <PitcherCamera /> : <BatterCamera />}
+          {isFieldView ? <FieldCamera activePlay={activePlay} /> : (role ?? view) === 'pitcher' ? <PitcherCamera /> : <BatterCamera />}
           <BaseballField />
           <Outfield seat={pitcherSeat} isFieldView={isFieldView} caughtBy={caughtBy} />
 
@@ -60,13 +67,14 @@ export default function Game() {
             rotation={0}
           />
 
-          {/* 打者角色：動畫是右打（左腳朝投手、胸口朝 +x），所以站在本壘的 -x 側，揮棒才會掃過本壘 */}
+          {/* 打者角色：站位見 BATTER_STANCE */}
           <Character
             role="batter"
             seat={batterSeat}
-            animationState={batterAnim}
-            position={[-1.18, 0, 0.5]}
-            rotation={Math.PI}
+            animationState={swing?.name ?? 'idle'}
+            swing={swing}
+            position={BATTER_STANCE.position}
+            rotation={BATTER_STANCE.rotation}
           />
 
           {/* 球體 + 軌跡殘影 */}

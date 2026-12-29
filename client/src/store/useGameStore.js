@@ -1,6 +1,8 @@
 // client/src/store/useGameStore.js
 import { create } from 'zustand';
 
+let practiceSeq = 0; // 試揮的序號，整個頁面不重複，連續試揮才認得出是新的一次
+
 export const useGameStore = create((set) => ({
   connectionStatus: 'connecting', // 'connecting' | 'open' | 'offline'，與伺服器的連線；offline 時會自動重試
   offlineReason: '', // 伺服器主動關閉連線的原因（例如 'server_full'），一般斷線為空字串；文字見 errorText.js
@@ -39,6 +41,8 @@ export const useGameStore = create((set) => ({
   resultHold: false,    // 結果停留中：球還在飛或大字還在，投手不能選落點；與 activePlay、lastResult 同時清除
   batterSwing: null,    // 'hit' | 'strike' | null，打者正在播的揮棒動畫；到下一球才清除，不隨 lastResult 消失
   swingStartedAt: null, // 開始播 batterSwing 的 performance.now()，兩者一起改；收到結果時用來算球何時離棒
+  swingAim: null,       // { targetX, targetY }，batterSwing 的打擊框中心；打者取自自己的滑鼠，其他人取自 hit:result，沒有就用原本的姿勢
+  practiceSwing: null,  // { seq, startedAt, aim }，打者的試揮，只有自己看得到；正式揮棒、換局與新的一場時清掉（播完不清，見 getShownSwing）
   incomingPitch: null,  // { pitchType, targetX, targetY, speed, startedAt }，startedAt 為收到這一球的 performance.now()
 
   setConnectionStatus: (status, reason = '') => set({
@@ -83,7 +87,15 @@ export const useGameStore = create((set) => ({
   startPlay: (result) => set({ activePlay: result, lastResult: null, resultHold: true }),
   revealResult: () => set((state) => ({ lastResult: state.activePlay })),
   clearResult: () => set({ activePlay: null, lastResult: null, resultHold: false }),
-  setBatterSwing: (swing) => set({ batterSwing: swing, swingStartedAt: swing && performance.now() }),
+  // 正式揮棒開始時丟掉試揮，之後清掉 batterSwing 才不會把舊的試揮重播一次
+  setBatterSwing: (swing, aim = null) => set({
+    batterSwing: swing,
+    swingStartedAt: swing && performance.now(),
+    swingAim: aim,
+    ...(swing && { practiceSwing: null }),
+  }),
+  startPracticeSwing: (aim) => set({ practiceSwing: { seq: ++practiceSeq, startedAt: performance.now(), aim } }),
+  clearPracticeSwing: () => set({ practiceSwing: null }),
   setIncomingPitch: (pitch) => set({ incomingPitch: pitch }),
   setInningHalf: (half) => set({ inningHalf: half }),
   resetCount: () => set({ count: { strikes: 0, balls: 0, outs: 0 } }),
@@ -105,6 +117,8 @@ export const useGameStore = create((set) => ({
     resultHold: false,
     batterSwing: null,
     swingStartedAt: null,
+    swingAim: null,
+    practiceSwing: null,
     incomingPitch: null,
     isPublic: false,
     opponentLeft: false,

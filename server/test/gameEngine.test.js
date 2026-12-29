@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
-const { initialCount, isValidPitch, resolveAtBat, applyResult, determineWinner, PITCH_TYPES } = require('../gameEngine');
+const { initialCount, isValidPitch, resolveAtBat, limitSwing, SWING_REACH, applyResult, determineWinner, PITCH_TYPES } = require('../gameEngine');
 
 const STRIKE = { outcome: 'strike', label: 'STRIKE!' };
 const BALL = { outcome: 'ball', label: 'BALL' };
@@ -227,8 +227,8 @@ describe('resolveAtBat', () => {
     it('誤差以縮小後的框換算：同一個高低偏差，蓄滿時仰角更大', () => {
       const angleAt = (power) => resolveAtBat(pitchAt(0, 0.1), swingAt({ power })).play.angle;
 
-      assert.ok(Math.abs(angleAt(0) - (20 + (34 * 0.1) / 0.35)) < 1e-9);
-      assert.ok(Math.abs(angleAt(1) - (20 + (34 * 0.1) / 0.21)) < 1e-9);
+      assert.ok(Math.abs(angleAt(0) - (21 + (32 * 0.1) / 0.35)) < 1e-9);
+      assert.ok(Math.abs(angleAt(1) - (21 + (32 * 0.1) / 0.21)) < 1e-9);
     });
 
     it('擊球高度是這一球落點的高度', () => {
@@ -633,5 +633,50 @@ describe('isValidPitch', () => {
     for (const speed of [-0.01, 1.01, NaN, Infinity, '1', null, undefined]) {
       assert.equal(isValidPitch({ ...valid, speed }), false, String(speed));
     }
+  });
+});
+
+describe('揮棒範圍：框中心離好球帶邊緣 22.5 公分以內', () => {
+  const HALF_WIDTH = 0.3;
+  const HALF_HEIGHT = 0.35;
+
+  it('超出範圍的框中心拉回最近的邊緣再判定', () => {
+    // 正左右最遠 1.75：對 1.6 的球，瞄再遠也和瞄在 1.75 一樣
+    assert.ok(isInPlay(resolveAtBat(pitchAt(1.6, 0), swingAt({ directionX: 9 }))));
+    assert.ok(isInPlay(resolveAtBat(pitchAt(0, -1.6), swingAt({ directionY: -9 }))));
+    assert.deepEqual(resolveAtBat(pitchAt(0, 0), swingAt({ directionX: 9 })), { outcome: 'strike', label: 'STRIKE!' });
+  });
+
+  it('投手投得到的每一顆壞球（±1.6）仍打得到', () => {
+    for (const x of [-1.6, 0, 1.6]) {
+      for (const y of [-1.6, 0, 1.6]) {
+        assert.ok(isInPlay(resolveAtBat(pitchAt(x, y), swingAt({ directionX: x, directionY: y }))), `${x},${y}`);
+      }
+    }
+  });
+
+  it('限制的結果與用戶端相同，包含圓角', async () => {
+    const file = path.join(__dirname, '../../client/src/scene/hitZone.js');
+    const client = await import(pathToFileURL(file));
+
+    assert.equal(SWING_REACH, client.SWING_REACH);
+    for (let x = -3; x <= 3; x += 0.25) {
+      for (let y = -3; y <= 3; y += 0.25) {
+        const { directionX, directionY } = limitSwing(swingAt({ directionX: x, directionY: y }));
+        assert.deepEqual({ targetX: directionX, targetY: directionY }, client.clampSwingTarget({ targetX: x, targetY: y }));
+      }
+    }
+    const corner = limitSwing(swingAt({ directionX: 9, directionY: -9 }));
+    const over = Math.hypot((corner.directionX - 1) * HALF_WIDTH, (-corner.directionY - 1) * HALF_HEIGHT);
+    assert.ok(Math.abs(over - SWING_REACH) < 1e-9);
+  });
+
+  it('不是有限數字時不動，照舊判揮空', () => {
+    for (const value of [NaN, Infinity, '9', undefined]) {
+      const swing = swingAt({ directionY: 9 });
+      swing.directionX = value;
+      assert.equal(limitSwing(swing), swing);
+    }
+    assert.equal(limitSwing(null), null);
   });
 });

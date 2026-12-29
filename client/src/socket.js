@@ -7,7 +7,7 @@ import { greet } from './greeting';
 import { createNickname, readNames, readVerified } from './nickname';
 import { readAccount, readAuthReturn } from './account';
 import { createProfileLoader } from './profile';
-import { getBatterSwing } from './components/resultText';
+import { getBatterSwing, getSwingAim } from './components/resultText';
 import { getContactDelay } from './scene/pitchTiming';
 import { loadPlayerModels } from './scene/playerAssets';
 import { getServerUrl } from './serverUrl';
@@ -295,8 +295,8 @@ function handleServerMessage(msg) {
       const now = performance.now();
       if (msg.play) store.startPlay({ ...result, startedAt: now, contactSec: getContactDelay(store.swingStartedAt, now) });
       else store.showResult(result);
-      // 打者放開時已經揮了（見 useBatting），不可再播一次；投手的畫面這時才揮
-      if (!store.batterSwing) store.setBatterSwing(getBatterSwing(msg));
+      // 打者放開時已經揮了（見 useBatting），不可再播一次，也不可用回傳的位置覆寫；投手與觀戰者的畫面這時才揮
+      if (!store.batterSwing) store.setBatterSwing(getBatterSwing(msg), getSwingAim(msg));
       const { holdMs, revealMs } = getHoldTimes(msg);
       resultHold.begin(holdMs, revealMs);
       break;
@@ -317,6 +317,7 @@ function handleServerMessage(msg) {
       // 大字在停留結束時已清掉，這裡再清一次作為保險；揮棒動畫屬於原打者，新打者不接著播
       store.clearResult();
       store.setBatterSwing(null);
+      store.clearPracticeSwing();
       break;
     case 'game:over':
       // 勝負以伺服器的 winner 為準，用戶端不自行比較分數

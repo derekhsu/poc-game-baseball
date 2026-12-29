@@ -68,18 +68,23 @@ client/                 Vite + React 19（ESM）
   src/pitcher/          投手 UI、棒球虛影（AimBall）與 usePitching（自由選落點 → 球種 → 力量條）
   src/pitcher/pitchMenu.js  純函式：八種球的選單、數字鍵與箭頭方向
   src/batter/           打者 UI 與 useBatting（按住蓄力 → 放開揮棒）
-  src/batter/swingInput.js  純函式：放開左鍵時算揮棒、取消或忽略，以及蓄力的起算點
+  src/batter/swingInput.js  純函式：放開左鍵時算揮棒、試揮、取消或忽略，以及蓄力的起算點
   src/scene/            R3F 場景：球場、球、軌跡、角色、兩種攝影機
   src/scene/playerAssets.js 球員模型與動畫，進大廳就開始載入
   src/scene/strikeZone.js   好球帶尺寸與球的落點（好球框、球路、瞄準共用）
   src/scene/pitchPath.js    純函式：球種參數、飛行時間、球的位置、自動判定的時限
   src/scene/pitchTiming.js  投球動畫時刻、出手位置，由 startedAt 換算離手後的秒數
+  src/scene/swingPose.js    純函式：打者站位、擊球格的量測值、揮棒姿勢的換算、顯示哪一次揮棒
+  src/scene/swingRig.js     把姿勢套到骨架上（下蹲、移髖、腳固定的 IK、傾斜、舉手）
+  src/scene/homePlate.js    本壘板、打擊區與周圍土地的尺寸
   test/                     純函式的 node:test 測試（*.test.js）
   src/scene/batterView.js   純函式：打者鏡頭參數，畫面座標 → targetX / targetY、打擊框大小
   src/scene/pitcherView.js  純函式：投手鏡頭參數，畫面座標 ↔ 落點、可選範圍、面板版面
-  src/scene/hitZone.js      純函式：蓄力換算、打擊框範圍（伺服器門檻的副本）
+  src/scene/hitZone.js      純函式：蓄力換算、打擊框大小與可移動範圍（伺服器門檻的副本）
   src/scene/battedBall.js   純函式：打出去的球的位置、球場與守備員常數（伺服器的副本）
-  src/scene/fieldView.js    純函式：球場鏡頭參數、大字要避開球的位置
+  src/scene/fieldView.js    純函式：跟著球的球場鏡頭、大字位置
+  src/scene/baseball.js     三處共用的棒球網格（白球加縫線）
+  src/scene/ballSpin.js     純函式：投出去與打出去的球怎麼轉
   src/scene/HitBall.jsx     打出去的球與影子（不可命名為 BattedBall.jsx：macOS 不分大小寫，會和 battedBall.js 衝突）
   src/scene/Outfield.jsx    界外線、全壘打牆、守備員與守備圈；FieldCamera.jsx 為兩端共用的球場鏡頭
   src/scene/playerModel.js  假人依骨頭分區上色、背號、TEAMS 隊伍配色
@@ -171,7 +176,7 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 | S→C | `spectate:error` | `error`（`spectate_not_found` / `spectate_full` / `already_playing`） |
 | S→C | `spectate:ended` | `reason`（`closed` / `player_left` / `finished`）；只送觀戰者 |
 | S→C | `pitch:incoming`（打者、觀戰者）/ `pitch:confirmed`（投手） | 球路資料 / — |
-| S→C | `hit:result` | `outcome`（`strike`/`ball`/`foul`/`hit`/`home_run`/`fly_out`/`ground_out`）, `label`, `swung`（有沒有揮棒）, `play`（球飛出去才有：`direction`, `angle`, `speed`, `height`, `airSec`, `rollSpeed`, `rollSec`, `sec`, `by`） |
+| S→C | `hit:result` | `outcome`（`strike`/`ball`/`foul`/`hit`/`home_run`/`fly_out`/`ground_out`）, `label`, `swung`（有沒有揮棒）, `swing`（有揮棒且內容合法才有：`directionX`, `directionY`，限制過的框中心）, `play`（球飛出去才有：`direction`, `angle`, `speed`, `height`, `spin`, `airSec`, `rollSpeed`, `rollSec`, `sec`, `by`, `path`: `{ d, y, knots }`） |
 | S→C | `count:update` | `strikes`, `balls`, `outs`, `score`（`{ host, guest }`） |
 | S→C | `inning:switch` | `half`, `score`（`{ host, guest }`） |
 | S→C | `game:over` | `winner`（`host` / `guest` / `draw`）, `score`（`{ host, guest }`） |
@@ -196,18 +201,25 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 完整的實機測試結果、重現步驟與截圖見 `docs/qa/2026-12-24-playtest/report.md`（以下以「QA」加編號引用）。卡死問題修復後的回歸結果見同目錄的 `regression-softlock.md`。
 
 - **席位（seat）與角色（role）是兩件事。** 席位是玩家的固定身分：建立房間的是 `host`，加入的是 `guest`，房間存續期間不變。角色是目前的攻守：`pitcher` 或 `batter`，每半局交換（`host` 先投球）。比分與勝負一律以席位為鍵；伺服器用 `room.battingSeat` 記錄目前打擊方的席位，換局時反轉。用戶端把自己的 `seat` 存在 store，透過 `scoreSelectors.js` 換算成「你 / 對手」；收到 `inning:switch` 時只在本地反轉 `role`，不得更動 `seat`。
-- **揮棒判定看時機、左右與高低，差太多會揮空。** `timing` 是放開左鍵與球抵達本壘的時間差（1 為剛好，每 0.25 秒為 1）；按住不到 0.15 秒算輕點（`swingInput.js` 的 `TAP_MAX_MS`），改取按下的時間且不蓄力，`directionX` / `directionY` 是打擊框中心。球心在打擊框內、時機 125 毫秒內，球會飛出去；球心在框外但再加約一個球的半徑碰得到，是擦棒界外；其餘揮空。按住 0.1 到 0.6 秒由輕點到蓄滿（`power` 0–1），蓄滿時框縮為六成，但初速較快。任一欄缺少或不合法時伺服器判揮空，不可忽略，否則雙方會停在 `ball_in_flight`。（QA S2-3 的修正）
-- **打中後由落點決定結果，沒有亂數**（`server/battedBall.js`，規則見 `docs/plans/2026-12-25-batted-ball-design.md`）。揮早往左外野、揮晚往右外野，75 毫秒剛好到界外線；球在框的上半部飛高、下半部滾地；蓄力與精準度決定初速。`by` 為 `infield` 表示不在守備圈內、由整片內野處理的出局。兩端都用 `play` 與 `getBattedPosition` 畫球，用戶端不自行判斷結果。
-- **球場、守備員、重力與滾動減速在兩端 `battedBall.js` 各有一份**，伺服器的擊球高度也依賴好球帶尺寸，都有測試比對，要一起改。調整參數後用規格第 4 節的方式重跑平衡模擬。
+- **揮棒判定看時機、左右與高低，差太多會揮空。** `timing` 是放開左鍵與球抵達本壘的時間差（1 為剛好，每 0.25 秒為 1）；按住不到 0.15 秒算輕點（`swingInput.js` 的 `TAP_MAX_MS`），改取按下的時間且不蓄力，`directionX` / `directionY` 是打擊框中心。框中心最遠離好球帶邊緣 22.5 公分（直線距離，角落是圓角；正左右 1.75、正上下約 1.643），超出的拉回邊緣再判定，`gameEngine.js` 的 `limitSwing` 與 `hitZone.js` 的 `clampSwingTarget` 各有一份（測試比對）。投手最遠投到 1.6，所以每顆壞球仍打得到。球心在打擊框內、時機 125 毫秒內，球會飛出去；球心在框外但再加約一個球的半徑碰得到，是擦棒界外；其餘揮空。按住 0.1 到 0.6 秒由輕點到蓄滿（`power` 0–1），蓄滿時框縮為六成，但初速較快。任一欄缺少或不合法時伺服器判揮空，不可忽略，否則雙方會停在 `ball_in_flight`。（QA S2-3 的修正）
+- **打中後由路徑決定結果，沒有亂數**（`server/battedBall.js`，規則見 `docs/plans/2026-12-25-batted-ball-design.md`）。揮早往左外野、揮晚往右外野，75 毫秒剛好到界外線；球在框的上半部飛高且後旋多、下半部滾地；蓄力與精準度決定初速。飛行含阻力與後旋升力（真實物理縮成長度 0.625 倍、時間 0.6 倍），只有前後與高低，方向整段不變。沒有公式解，伺服器以 1/240 秒積分一次，落地、彈跳、撞牆、守備與全壘打都從這條路徑判定，不可另外用公式推算。`by` 為 `infield` 表示由整片內野處理的出局。
+- **用戶端只照 `play.path` 內插**，不做物理計算。`path` 是每 0.05 秒的距離與高度（公分）加上落地、撞牆與終點的節點，整則訊息不超過 2 KB（有測試）。取樣間隔與球場、守備員在兩端 `battedBall.js` 各有一份，伺服器的擊球高度也依賴好球帶尺寸，都有測試比對。用戶端留著的舊重力與滾動常數只給沒有 `path` 的舊伺服器用。調整參數後用規格第 4 節的方式重跑平衡模擬。
 - **每一球恰好回應一次。** 按住左鍵蓄力，放開就揮棒並鎖定框，球棒立刻揮，訊息等球到本壘才送出 `swing:attempt`；球離手前放開是取消，仍可再按。球抵達本壘約 0.3 秒後仍未放開或沒按，`useBatting` 會自動送出 `pitch:no_swing`。按下的時間（`pressedAt`）隨時都會記錄，所以球來之前就能先按住，蓄力從按下與 `startedAt` 較晚者起算；自動判定、失去焦點、放開事件遺失與 Control＋點擊都只清掉它，不可當成揮棒。同一球的 `swing:attempt` 與 `pitch:no_swing` 合計只能送一次，以 `answeredPitch` 記錄。伺服器沒有逾時判定，用戶端漏送就會讓雙方永遠停在 `ball_in_flight`（QA S1-1、S1-2，已修復）。
-- **瞄準以打者鏡頭換算。** 滑鼠事件掛在 `window`，整個畫面都能瞄準、蓄力與揮棒，只收左鍵；`batterView.js` 的 `screenToTarget` 由游標視線與球抵達平面的交點求出 `directionX` 與 `directionY`，所以畫面上對準球就是送出那顆球的 `targetX` 與 `targetY`。鏡頭參數只能改 `BATTER_VIEW`，`BatterCamera.jsx` 與換算共用。算不出有限數字時不揮棒，由自動判定回應。（QA S1-3、S2-2 的修正）
+- **瞄準以打者鏡頭換算。** 滑鼠事件掛在 `window`，整個畫面都能瞄準、蓄力與揮棒，只收左鍵；游標超出揮得到的範圍時，框停在邊緣，送出的落點與姿勢用同一個限制過的值（`screenToTarget` 已限制）。`batterView.js` 的 `screenToTarget` 由游標視線與球抵達平面的交點求出 `directionX` 與 `directionY`，所以範圍內畫面上對準球就是送出那顆球的 `targetX` 與 `targetY`。鏡頭參數只能改 `BATTER_VIEW`，`BatterCamera.jsx` 與換算共用。算不出有限數字時不揮棒，由自動判定回應。（QA S1-3、S2-2 的修正）
 - **打擊框是球會飛出去的範圍，不等於安打。** 當打者時一直顯示並跟著游標（滑鼠還沒動過時在好球帶中央），只有 `activePlay` 時隱藏；揮棒後記的是落點而不是像素，縮放視窗時才會重新換算。 門檻在 `server/gameEngine.js` 與 `client/src/scene/hitZone.js` 各有一份，要一起改，伺服器測試會匯入 `hitZone.js` 比對（所以它不可引用其他檔案，覆蓋率報表也會出現它）。框不能放回 `BattingUI` 的面板裡：面板的 `transform` 會讓定位改以面板為基準。
-- **揮棒動畫由 store 的 `batterSwing` 決定**，到下一球開始才清除。打者的畫面在放開時由 `useBatting` 設定（還不知道結果，一律播打擊），收到結果時已有值就不可再改，否則會重播；投手的畫面收到結果才設定：有 `play` 播打擊，`swung` 為真但沒有 `play`（揮空、擦棒）播揮空，沒揮棒不播。`swingStartedAt` 與它一起改。起播點 `SWING_CLIP_START` 在 `pitchTiming.js`，打擊動畫的裁切長度 `HIT_FRAMES` 在 `Character.jsx`，換動畫檔時要重新量。
+- **揮棒動畫由 store 的 `batterSwing` 決定**，到下一球開始才清除。打者的畫面在放開時由 `useBatting` 設定（還不知道結果，一律播打擊），收到結果時已有值就不可再改，否則會重播；投手的畫面收到結果才設定：有 `play` 播打擊，`swung` 為真但沒有 `play`（揮空、擦棒）播揮空，沒揮棒不播。`swingStartedAt` 與 `swingAim`（框中心）跟它一起改；打者取自自己的滑鼠，投手與觀戰者取自 `hit:result` 的 `swing`（沒有就用原本姿勢），打者自己的不可被回傳值覆寫。起播點 `SWING_CLIP_START` 在 `pitchTiming.js`，打擊動畫的裁切長度 `HIT_FRAMES` 在 `swingPose.js`，換動畫檔時要重新量。
+- **揮棒姿勢跟著打擊框，不看球。** `getSwingPose` 把框中心換成下蹲、移髖、舉手、前後傾與整個人平移，`swingRig.js` 套到骨架上，腳用兩段骨頭的 IK 固定；強度 `getPoseWeight` 由 `startedAt` 與 `getFrameTime` 推算。**換模型、動畫或站位要重新量**：`SWING_CONTACT_POSE`（擊球格的軸心與棒頭）、`HIT_FRAMES`、`SWING_CLIP_START`，以及姿勢的分配常數（`HIP_REACH`、`MAX_DROP`、`BARREL_OUT` / `BARREL_IN` 等）。mixer 算出的值沒變時不會重寫骨頭，所以加上去的調整要在下一次 mixer 之前 `restore`（優先序 -1），套用的 `useFrame` 要宣告在 `useAnimations` 之後。
+- **試揮只在打者自己的畫面，不送任何訊息、不碰 `answeredPitch`。** 只有 `pitcher_turn`、沒有 `resultHold` 與 `activePlay` 時可以；投球後球離手前放開仍是取消，按住跨過投球開始仍是正式蓄力。狀態是 `practiceSwing`（含序號），不可共用 `batterSwing`。`getShownSwing` 讓試揮蓋過還沒清掉的上一次正式揮棒，播完不清，否則投球時會自己再揮一次；正式揮棒開始、`inning:switch` 與 `resetMatch` 清掉它。試揮全長要短於 `PITCH_WINDUP_SEC`（有測試）。
 - **投手畫面的左右與世界座標相反。** 投手鏡頭朝 +z，世界座標 +x 在畫面左側，所以滑鼠往右 `targetX` 變小。`targetX` 一律是世界座標（+1 為打者畫面右側）。（QA S2-1 的修正）
 - **投手自由選落點，也投得出壞球。** 棒球虛影就是球抵達的位置，範圍 ±1.6（框外最多 0.18 與 0.21 公尺），取到 0.01，畫面顯示與送出用同一個值。鏡頭參數只能改 `pitcherView.js` 的 `PITCHER_VIEW`，`PitcherCamera.jsx` 與換算共用。虛影不標示好壞球（使用者決定），也只畫在投手畫面。
 - **投手操作有點擊保護。** 大字停留結束後再等 0.25 秒才能選落點，換局時原打者遲到的點擊才不會替自己選好落點；「重選落點」或 Esc 後 0.3 秒內忽略點擊；點球種或重選後進入力量條的 0.25 秒內不能投出，連點兩下才不會直接投出（數字鍵沒有這個限制）；同一段時間也不能按「重選落點」按鈕，Esc 不受限制。
+- **地面打擊區的尺寸在 `homePlate.js`。** 打者站位要在左側打擊區內；本壘周圍的圓形土地貼著腳底（`y = -0.012`），打擊區白線畫在它上面（`DIRT.lineY`）。界外線比土面低，壓在土上的部分被蓋住，看起來從土的邊緣開始，所以不會穿過打擊區；不可抬高它，投手鏡頭看得出浮空。
 - **投手丘平台要蓋住整個跨步動作**，否則投手的腳會懸空；外形在 `BaseballField.jsx`，換投球動畫時要重新量。
-- **打出去的球只有一個時鐘：`activePlay.startedAt`。** `contactSec` 是收到結果後幾秒球才離棒：投手 0.05 秒，打者多半已經揮過，為 0。 鏡頭、球的大小、影子與守備圈都由 `Game.jsx` 的 `isFieldView` 決定，不可各自判斷。球飛行時 `BattingUI` 只能回傳 `null`，不可卸載，否則 `useBatting` 會忘記已回應過這一球。
+- **打出去的球只有一個時鐘：`activePlay.startedAt`。** `contactSec` 是收到結果後幾秒球才離棒：投手 0.05 秒，打者多半已經揮過，為 0。 鏡頭的切換、球的大小、影子與守備圈都由 `Game.jsx` 的 `isFieldView` 決定，不可各自判斷。球飛行時 `BattingUI` 只能回傳 `null`，不可卸載，否則 `useBatting` 會忘記已回應過這一球。
+- **球場鏡頭跟著球轉**（`fieldView.js` 的 `getFieldView`）。位置固定在本壘後方不高處，只改方向，是「路徑＋時間」的純函式（取前後一段時間的平均位置），不可逐格累加；滾地球幾乎不動。位置固定，內野亮起的視差修正才成立。球要全程在畫面內、記分板下方，大字在天空，都有測試。球的半徑 `FIELD_BALL_RADIUS` 改了要同步改 `playtest/lib.mjs`。
+- **三顆球是同一個外觀**：手上、投出去與打出去的球都用 `scene/baseball.js` 的 `createBaseball()`（半徑 1 的白球加一條縫線，由呼叫端縮放），幾何體與材質整頁共用，不可釋放。實機腳本以「球體幾何＋半徑」數球，縫線不可改成球體。
+- **球的轉動只由球路與時間決定**（`scene/ballSpin.js`），不可逐格累加。顯示轉速每格最多 30 度（真實轉速會亂閃）。投球的轉軸與快慢在 `PITCH_SPINS`，增減球種要一併加（測試比對）；左投要鏡射轉軸。打出去的球第一次落地前依 `play.spin`（舊伺服器沒有就當 1800），之後依移動距離往前滾，球停或撞牆就不轉；滾動一律用球場鏡頭的球半徑換算，切換鏡頭時才不會跳。
+- **影子半徑隨離球場鏡頭的距離放大**（`getShadowRadius`），50 公尺外才看得到落點。
 - **球場的顏色與範圍有用途。** 內野土與牆用深色，白球才看得清楚；草地不可往本壘後方延伸，否則投手畫面好球帶後的深色背景會變成草地。
 - **四壞球讓打擊方得 1 分**並重置球數，大字顯示 `WALK`（`outcome` 仍是 `ball`）；遊戲沒有壘包概念，安打直接算 1 分、全壘打 2 分，分數集中在 `gameEngine.js` 的 `RUNS`。
 - **判定後有結果停留**（`resultHold.js`），期間 `inning:switch`、`game:over` 與 `pitch:incoming` 排隊，時間到才依序處理。沒有 `play` 時大字立刻出現並停 1.5 秒，`count:update` 照常立刻處理。有 `play` 時：`contactSec` 後球飛出、0.35 秒切到球場鏡頭、0.05 + `sec` 秒（界外的 `sec` 最多算 1.2，且最早 0.45 秒）出大字，再 1 秒後切回；`count:update` 也排隊，比分才不會先跳。
@@ -216,7 +228,7 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 - **伺服器只把球路送給打者與觀戰者**（`pitch:incoming`），不送投手。投手端在 `usePitching.confirmPitch` 自行把這一球寫進 `incomingPitch`，才看得到球飛出去。
 - **一球只有一個時鐘：`incomingPitch.startedAt`。** `socket.js` 在 `ball_in_flight` 之前寫入（打者在 `pitch:incoming`，投手在 `pitch:confirmed`），球、軌跡、手上的球、投球動畫與自動判定都由它推算。畫面更新一律用 `pitchTiming.js` 的 `getFrameTime` 取同一格的時間，不可各自呼叫 `performance.now()`，也不可呼叫 `clock.getElapsedTime()`，否則出手瞬間可能出現兩顆球或沒有球。打者以物件辨識每一球，`incomingPitch` 設定後到判定前不可換成新物件，否則同一球會回應兩次。
 - **球在開始 0.9 秒後才離手。** 投球動畫從第 1.2 秒播起、第 2.1 秒出手，之前球在手上（`Character.jsx`），之後才由 `Ball.jsx` 顯示。待機時不顯示手上的球（右手垂在腿邊，球會陷進大腿）。這些數值與出手位置 `RELEASE_POINT` 集中在 `pitchTiming.js`，換動畫檔時要重新量。
-- **好球帶尺寸只定義在 `client/src/scene/strikeZone.js`**（寬 0.6 m、高 0.7 m、離地 0.5 到 1.2 m，位於 `z = 0.1`），好球框、球的終點與瞄準換算都從這裡取值；`targetX` / `targetY` 的 ±1 對應框的邊緣。
+- **好球帶尺寸只定義在 `client/src/scene/strikeZone.js`**（寬 0.6 m、高 0.7 m、離地 0.5 到 1.2 m，位於 `z = 0.1`），好球框、球的終點與瞄準換算都從這裡取值（揮棒範圍上限要用的半寬與半高，在 `hitZone.js` 與 `gameEngine.js` 各多一份，有測試比對）；`targetX` / `targetY` 的 ±1 對應框的邊緣。
 - **球路只定義在 `client/src/scene/pitchPath.js`。** 球一定抵達 `targetX` / `targetY`，過本壘再飛 0.8 m 後隱藏。新增或改名球種時，`pitchPath.js`、`pitchMenu.js` 與 `server/gameEngine.js` 的清單要一起改（測試會比對）；落點上限 1.6 也在 `gameEngine.js` 與 `pitcherView.js` 各有一份。
 - `Character.jsx` 以 `idle.fbx` 的骨架當模型，其餘 FBX 只取動畫片段；新增動畫時需使用同一套 Mixamo 骨架。`idle.fbx` 是打者的握棒姿勢，投手待機改用 `pitcher.fbx` 開頭的站姿。複製模型必須用 `SkeletonUtils.clone`，`Object3D.clone()` 不會重新綁定骨架，角色會以原始比例停在原點且不會動。
 - **隊伍顏色與背號跟著席位，不跟著角色。** `Game.jsx` 由 `role` 與 `seat` 推得投手、打者各是哪個席位，`TEAMS` 定義 `host`（紅 18）與 `guest`（藍 27）；換局時只換顏色，不重建模型。球具位置、分區界線與球棒握點都是依現有假人的綁定姿勢（公分）與三段動畫量出來的，換模型或動畫時要重新量。
@@ -241,7 +253,7 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 - **游標在公開房間列表內時，各列的順序與位置不變**（`roomRows.js`），否則更新的瞬間會按到別間：已不在的房間原地停用，新房間等游標離開才出現。大廳的提示也放在固定高度的區塊，出現時不可推動按鈕與列表。
 - **建立或加入房間一律用 `socket.js` 的 `requestRoom`**，按鈕（包含列表的「觀戰」）停用到有回應為止（store 的 `isRequestingRoom`）：錯誤、進入房間或斷線。收到列表不算回應。重複送出會讓人離開剛進去的房間，房間也會跟著刪除。
 - **房主的分頁在背景時有人加入，分頁標題改成「對手已加入！」**（`titleNotice.js`），回到前景或房間不在時恢復。由訊息直接觸發，不可改成依賴元件或 `requestAnimationFrame`，背景分頁不會更新畫面。新增離開房間的途徑時，要經過 `returnToLobby` 或呼叫 `clear`。
-- **觀戰沒有延遲，前提是不送預覽。** 投手的瞄準、選球種與打者的打擊框都不經過伺服器，不可為了觀戰新增；球抵達前，觀戰畫面不可顯示球種或落點。
+- **觀戰沒有延遲，前提是不送預覽。** 投手的瞄準、選球種與打者的打擊框都不經過伺服器，不可為了觀戰新增（揮棒位置隨結果送出，不算預覽；試揮不送出）；球抵達前，觀戰畫面不可顯示球種或落點。
 - **觀戰的終點畫面都要關閉連線且不自動重試**（無法進入、觀戰關閉、玩家離開、比賽結束），否則會一直佔用連線名額。打完後玩家先離開時（`finished`）只關連線，最後一球的大字與 `game:over` 要播完。意外斷線則自動重連，回到同一場。
 - **觀戰中途加入不補播正在飛的球**，快照只有計數，從這一球的結果開始看。分頁離開畫面 10 秒以上，回來時會重新取得快照。
 - **有沒有投過球看 `room.hasPitched`**（接受合法的 `pitch:throw` 時設定），不可從球數或比分推測。`createMatchState`（`room.js`）是一場比賽的狀態，建立房間與再來一局共用，新增單場欄位加在這裡。

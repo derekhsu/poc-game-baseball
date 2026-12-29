@@ -65,7 +65,7 @@ describe('端對端：走完一場比賽', { timeout: SUITE_TIMEOUT_MS }, () => 
     // 經過 JSON 傳送後數值不變，可以和直接計算的結果完全比對
     const { play } = resolveAtBat({ type: 'fastball', targetX: 0, targetY: 0 }, PERFECT_SWING);
     assert.ok(play);
-    await expectResult('hit', 'HIT!', true, count, { play });
+    await expectResult('hit', 'HIT!', true, count, { play, swing: { directionX: 0, directionY: 0 } });
   }
 
   // 以 9 次「好球帶內投球 + 未揮棒」結束半局，每一球都核對計數

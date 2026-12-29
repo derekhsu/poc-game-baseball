@@ -91,3 +91,23 @@ describe('放開左鍵', () => {
     assert.deepEqual(resolveRelease(pitch, START, NaN), { action: 'ignore' });
   });
 });
+
+describe('試揮', () => {
+  const canPractice = true;
+
+  it('還沒投球時放開：試揮', () => {
+    assert.deepEqual(resolveRelease(null, START, START + 300, canPractice), { action: 'practice' });
+  });
+
+  it('投球後、球離手前放開：仍是取消', () => {
+    assert.equal(resolveRelease(pitch, START - 100, START + 300, canPractice).action, 'cancel');
+  });
+
+  it('沒有有效的按下：忽略', () => {
+    assert.equal(resolveRelease(null, null, START, canPractice).action, 'ignore');
+  });
+
+  it('不能試揮時（結果停留中、球在飛）：取消', () => {
+    assert.equal(resolveRelease(null, START, START + 300, false).action, 'cancel');
+  });
+});

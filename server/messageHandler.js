@@ -3,7 +3,7 @@ const { createMatchState, removeGuest, createRoom, countRooms, getJoinError, joi
 const { announceStart, setSpectating, spectate, stopWatching, endSpectating } = require('./spectators');
 const { setIdentity } = require('./nickname');
 const { setPublic, relist } = require('./publicRooms');
-const { isValidPitch, resolveAtBat, applyResult, determineWinner } = require('./gameEngine');
+const { isValidPitch, isValidSwing, limitSwing, resolveAtBat, applyResult, determineWinner } = require('./gameEngine');
 
 // 由 gameServer.js 在啟動時設定；單元測試不設定就沒有上限，也不記錄
 let maxRooms = Infinity;
@@ -180,10 +180,11 @@ function startWhenLoaded(room) {
  * 判定目前這一球的結果、更新計數並廣播給雙方；第三個出局時接著處理換局或比賽結束。
  * 呼叫前須先確認房間狀態為 ball_in_flight。
  * @param {object} room 房間（見 room.js 的 createRoom）
- * @param {{ timing: number, directionX: number, directionY: number, power: number } | null} swing 揮棒資料；未揮棒時為 null
+ * @param {{ timing: number, directionX: number, directionY: number, power: number } | null} attempt 打者送來的揮棒資料；未揮棒時為 null
  * @returns {void}
  */
-function resolvePitch(room, swing) {
+function resolvePitch(room, attempt) {
+  const swing = limitSwing(attempt); // 判定、紀錄與送出的揮棒位置都用限制過的值
   const pitch = room.currentPitch;
   const result = resolveAtBat(pitch, swing);
   const { outcome, label, play } = result;
@@ -197,6 +198,8 @@ function resolvePitch(room, swing) {
     outcome,
     label: event === 'walk' ? 'WALK' : label, // 第四個壞球會得分，大字要和一般壞球分得出來
     swung: swing !== null,
+    // 投手與觀戰者照這個位置畫揮棒；內容不合法時沒有這個欄位
+    ...(swing && isValidSwing(swing) && { swing: { directionX: swing.directionX, directionY: swing.directionY } }),
     ...(play && { play }), // 球飛出去時才有：兩端用同一組參數畫出擊球路徑
   });
   broadcast(room, 'count:update', {

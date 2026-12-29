@@ -138,7 +138,7 @@ const HOOK = `(() => {
         if (!mesh.isMesh || geometry?.type !== 'SphereGeometry' || geometry.parameters.thetaLength <= 3) return;
         const m = mesh.matrixWorld.elements;
         const radius = geometry.parameters.radius * Math.hypot(m[0], m[1], m[2]);
-        if (Math.abs(radius - 0.075) > 0.0005 && Math.abs(radius - 0.6) > 0.001) return;
+        if (Math.abs(radius - 0.075) > 0.0005 && Math.abs(radius - 0.45) > 0.001) return;
         if (mesh.parent?.isBone) hand += 1;
         else air += 1;
       });

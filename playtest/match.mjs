@@ -64,6 +64,15 @@ await K.run(async () => {
     for (const [i, page] of pages.entries()) await page.waitCount('hit:result', before[i]);
     const results = await Promise.all(pages.map(async (page) => (await page.received('hit:result')).at(-1)));
     if (results[0].play) for (const page of pages) await page.shot(`pitch${pitches}-${page.name}`);
+    // 有揮棒時各端收到同一個揮棒位置，就是打者送出的框中心（打擊框已限制在範圍內，伺服器不會再改）
+    if (results[0].swung) {
+      const attempt = (await batter.sent('swing:attempt')).at(-1);
+      const { directionX, directionY } = results[0].swing ?? {};
+      check(
+        Math.abs(directionX - attempt.directionX) < 1e-6 && Math.abs(directionY - attempt.directionY) < 1e-6,
+        `第 ${pitches + 1} 球帶著打者的揮棒位置 (${directionX?.toFixed(2)}, ${directionY?.toFixed(2)})`,
+      );
+    }
     await Promise.all(pages.map((page, i) => K.waitResultDone(page, results[i])));
     await sleep(350);
 

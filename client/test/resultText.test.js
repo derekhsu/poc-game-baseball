@@ -2,7 +2,7 @@
 // 判定後的大字與揮棒動畫（擊球規格第 5 節的表）。
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { getBatterSwing, getResultText } from '../src/components/resultText.js';
+import { getBatterSwing, getResultText, getSwingAim } from '../src/components/resultText.js';
 
 const play = (by = null) => ({ by });
 
@@ -46,4 +46,16 @@ describe('揮棒動畫', () => {
   for (const [name, result, , , swing] of CASES) {
     it(`${name}：${swing ?? '不播'}`, () => assert.equal(getBatterSwing(result), swing));
   }
+});
+
+describe('結果裡的揮棒位置', () => {
+  it('換成打擊框中心', () => {
+    assert.deepEqual(getSwingAim({ swing: { directionX: 0.4, directionY: -1.2 } }), { targetX: 0.4, targetY: -1.2 });
+  });
+
+  it('舊版伺服器沒有這個欄位，或內容不是有限數字：用原本的姿勢', () => {
+    for (const swing of [undefined, null, {}, { directionX: '1', directionY: 0 }, { directionX: 0, directionY: null }]) {
+      assert.equal(getSwingAim({ swung: true, swing }), null);
+    }
+  });
 });

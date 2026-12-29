@@ -1,7 +1,7 @@
 // client/src/scene/batterView.js
 // 打者鏡頭的參數，以及畫面座標與好球帶座標的換算（純函式，不碰 DOM，可直接以 node 執行）。
 import * as THREE from 'three';
-import { getSwingZone } from './hitZone.js';
+import { clampSwingTarget, getSwingZone } from './hitZone.js';
 import { STRIKE_ZONE, getArrivalPoint, worldXToTargetX, worldYToTargetY } from './strikeZone.js';
 
 // 打者視角：架在本壘正後方偏高處，面向投手丘（-z 方向），+x 維持在畫面右側。
@@ -41,7 +41,8 @@ function worldToScreen(camera, point, { width, height }) {
  * 游標指到的落點：球抵達這個位置時，球心就在游標的正下方。
  * @param {{ x: number, y: number }} cursor 相對於遊戲畫面左上角的像素座標
  * @param {{ width: number, height: number }} size 遊戲畫面的像素大小
- * @returns {{ targetX: number, targetY: number } | null} 可以超出 [-1, 1]；算不出有限數字時為 null
+ * @returns {{ targetX: number, targetY: number } | null} 可以超出 [-1, 1]，但限制在揮得到的範圍內（見 clampSwingTarget）；
+ *   算不出有限數字時為 null
  */
 export function screenToTarget(cursor, size) {
   if (!(size.width > 0 && size.height > 0)) return null;
@@ -49,7 +50,7 @@ export function screenToTarget(cursor, size) {
   if (!point) return null;
   const targetX = worldXToTargetX(point.x);
   const targetY = worldYToTargetY(point.y);
-  return Number.isFinite(targetX) && Number.isFinite(targetY) ? { targetX, targetY } : null;
+  return Number.isFinite(targetX) && Number.isFinite(targetY) ? clampSwingTarget({ targetX, targetY }) : null;
 }
 
 /** 球抵達 (targetX, targetY) 時，球心在遊戲畫面上的像素座標 */

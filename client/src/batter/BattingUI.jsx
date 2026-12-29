@@ -3,7 +3,7 @@ import { useBatting } from './useBatting';
 import { useGameStore } from '../store/useGameStore';
 
 export default function BattingUI() {
-  const { phase, isPitchLive, isReleased, power, hitBox } = useBatting();
+  const { phase, isPitchLive, canPractice, isReleased, power, hitBox } = useBatting();
   const activePlay = useGameStore((state) => state.activePlay);
 
   // 球飛出去時只看球。這裡不能改成不掛載：useBatting 要記得這一球已經回應過
@@ -14,12 +14,15 @@ export default function BattingUI() {
       {/* 面板只顯示提示；滑鼠操作在整個畫面都有效，見 useBatting */}
       <div style={overlay} data-testid="batting-panel">
         {phase === 'ready' && (
-          <p style={hint}>{isPitchLive ? '按住蓄力，球到本壘時放開揮棒' : '移動打擊框，等投手投球'}</p>
+          <>
+            <p style={hint}>{isPitchLive ? '按住蓄力，球到本壘時放開揮棒' : '移動打擊框，等投手投球'}</p>
+            {canPractice && <p style={subhint}>按住放開可以試揮，只有你看得到</p>}
+          </>
         )}
         {phase === 'charging' && (
           <div>
             {/* 球離手前放開是取消，所以還不能叫人放開 */}
-            <p style={hint}>{isReleased ? '放開就揮棒！' : '蓄力中，球到本壘時放開'}</p>
+            <p style={hint}>{canPractice ? '放開就試揮' : isReleased ? '放開就揮棒！' : '蓄力中，球到本壘時放開'}</p>
             <div style={meterWrap}>
               <div style={{ ...meterBar, width: `${power * 100}%` }} />
             </div>

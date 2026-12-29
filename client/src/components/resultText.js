@@ -1,6 +1,6 @@
 // client/src/components/resultText.js
 // 判定結果 → 畫面上的大字與打者的揮棒動畫（純函式）。結果由伺服器判定，這裡只決定怎麼顯示。
-// 參數都是 hit:result 的內容：{ outcome, label, swung, play }，球飛出去時才有 play。
+// 參數都是 hit:result 的內容：{ outcome, label, swung, swing, play }，球飛出去時才有 play。
 
 const RED = '#ff4444';
 const BLUE = '#44aaff';
@@ -33,4 +33,13 @@ export function getResultText({ outcome, label, swung, play }) {
 export function getBatterSwing({ swung, play }) {
   if (play) return 'hit';
   return swung ? 'strike' : null;
+}
+
+/**
+ * 打者揮在哪裡，給投手與觀戰者的畫面擺姿勢。
+ * @returns {{ targetX: number, targetY: number } | null} 沒有 swing（沒揮棒或舊版伺服器）時為 null
+ */
+export function getSwingAim({ swing }) {
+  const { directionX: targetX, directionY: targetY } = swing ?? {};
+  return Number.isFinite(targetX) && Number.isFinite(targetY) ? { targetX, targetY } : null;
 }

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { FIELD } from './battedBall';
 import { STRIKE_ZONE } from './strikeZone';
+import { BATTER_BOXES, BOX_LINE, DIRT, PLATE } from './homePlate';
 
 const ZONE_POSITION = [0, STRIKE_ZONE.centerY, STRIKE_ZONE.z];
 const ZONE_SIZE = [STRIKE_ZONE.halfWidth * 2, STRIKE_ZONE.halfHeight * 2, 0.02];
@@ -34,6 +35,19 @@ const GRASS_BACK_Z = 20;
 const GRASS_FRONT_Z = -130;
 const GRASS_WIDTH = 400; // 寬螢幕的球場鏡頭才看不到左右兩端
 
+const DIRT_COLOR = '#6b4226'; // 深色，白球經過時才看得清楚
+// 每個打擊區四條線，畫在外緣以內
+const BOX_STRIPS = BATTER_BOXES.flatMap(({ minX, maxX, minZ, maxZ }) => {
+  const [x, z] = [(minX + maxX) / 2, (minZ + maxZ) / 2];
+  const [width, depth, half] = [maxX - minX, maxZ - minZ, BOX_LINE / 2];
+  return [
+    { x, z: minZ + half, width, depth: BOX_LINE },
+    { x, z: maxZ - half, width, depth: BOX_LINE },
+    { x: minX + half, z, width: BOX_LINE, depth },
+    { x: maxX - half, z, width: BOX_LINE, depth },
+  ];
+});
+
 export default function BaseballField() {
   return (
     <group>
@@ -46,7 +60,7 @@ export default function BaseballField() {
       {/* 內野土：兩條界外線之間的扇形，範圍就是「滾不出內野」的界線。用深色，白球經過時才看得清楚 */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.09, 0]}>
         <circleGeometry args={[FIELD.infield, 32, Math.PI / 4, Math.PI / 2]} />
-        <meshStandardMaterial color="#6b4226" />
+        <meshStandardMaterial color={DIRT_COLOR} />
       </mesh>
 
       {/* 投手丘 */}
@@ -54,9 +68,23 @@ export default function BaseballField() {
         <meshStandardMaterial color="#7a4e2d" />
       </mesh>
 
+      {/* 本壘周圍的土：與內野同色，打擊區的白線才不會畫在草地上 */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, DIRT.y, PLATE.z]}>
+        <circleGeometry args={[DIRT.radius, 64]} />
+        <meshStandardMaterial color={DIRT_COLOR} />
+      </mesh>
+
+      {/* 左右打擊區的白線 */}
+      {BOX_STRIPS.map(({ x, z, width, depth }) => (
+        <mesh key={`${x},${z}`} rotation={[-Math.PI / 2, 0, 0]} position={[x, DIRT.lineY, z]}>
+          <planeGeometry args={[width, depth]} />
+          <meshStandardMaterial color="#ffffff" />
+        </mesh>
+      ))}
+
       {/* 本壘板 */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0.1]}>
-        <boxGeometry args={[0.43, 0.22, 0.02]} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, PLATE.z]}>
+        <boxGeometry args={[PLATE.width, PLATE.depth, 0.02]} />
         <meshStandardMaterial color="#ffffff" />
       </mesh>
 

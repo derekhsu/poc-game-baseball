@@ -3,6 +3,7 @@
 // 尺寸與位置以模型的綁定姿勢（T 字站姿，單位公分）標示：+y 向上、+z 為正面、+x 為球員的左手邊，
 // 雙手向兩側平伸、掌心朝下。掛上骨頭時再換算成骨頭的座標。
 import * as THREE from 'three';
+import { createBaseball } from './baseball.js';
 
 const WHITE = '#f6f3ea';
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
@@ -153,15 +154,12 @@ function createBat() {
   return group;
 }
 
-/** 投手握在右手的球；大小與 Ball.jsx 相同（半徑 7.5 公分） */
+/** 投手握在右手的球；外觀與大小和投出去的球相同（半徑 7.5 公分） */
 function createHeldBall() {
-  const white = new THREE.MeshStandardMaterial({ color: 'white', roughness: 0.4 });
-  const red = new THREE.MeshStandardMaterial({ color: '#d0322b', roughness: 0.6 });
-  const ball = part(new THREE.SphereGeometry(7.5, 16, 16), white, { position: [-86, 134.5, -3.5] });
-  // 紅色縫線：讓白球在白色球褲前也看得出來
-  for (const side of [-1, 1]) {
-    ball.add(part(new THREE.TorusGeometry(5.6, 0.45, 6, 28), red, { position: [side * 5, 0, 0], rotation: [0, Math.PI / 2, 0] }));
-  }
+  const ball = createBaseball();
+  ball.position.set(-86, 134.5, -3.5);
+  ball.scale.setScalar(7.5);
+  ball.castShadow = true;
   return ball;
 }
 

@@ -14,7 +14,7 @@ cd cloudflare && npm run dev     # http://localhost:8293，最接近線上版，
 
 | 指令 | 檢查什麼 | 時間 |
 |---|---|---|
-| `node playtest/match.mjs` | 兩位玩家打完一場：逐球比對結果、計數與記分板，每球回應一次，最多一顆球 | 約 2 分半 |
+| `node playtest/match.mjs` | 兩位玩家打完一場：逐球比對結果、揮棒位置、計數與記分板，每球回應一次，最多一顆球 | 約 2 分半 |
 | `node playtest/match.mjs --spectators 2` | 同上，加兩位觀眾，並檢查不洩漏代碼 | 約 2 分半 |
 | `node playtest/match.mjs --names` | 兩位玩家取 12 個全形字的暱稱打完一場，檢查各端與結束畫面（可加 `--spectators 2`） | 約 2 分半 |
 | `node playtest/names.mjs` | 暱稱欄位、邀請連結的小畫面、記分板、房間列表、同名與看不見的字元。測試對象不可有其他公開房間 | 約 40 秒 |

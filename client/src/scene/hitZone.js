@@ -21,3 +21,30 @@ export function getSwingZone(power) {
   const hitY = 0.35 * scale;
   return { hitX, hitY, foulX: hitX + 0.25, foulY: hitY + 0.21 };
 }
+
+// 打擊框中心可以離開好球帶，但離好球帶邊緣不超過 3 個球的距離（公尺）。量直線距離，所以角落是圓角。
+// gameEngine.js 有同一份，伺服器以它為準；好球帶半寬與半高與 strikeZone.js 相同（測試會比對）
+export const SWING_REACH = 0.225;
+const ZONE_HALF_WIDTH = 0.3;
+const ZONE_HALF_HEIGHT = 0.35;
+
+const clampUnit = (value) => Math.min(Math.max(value, -1), 1);
+
+/**
+ * 把打擊框中心限制在範圍內，超出時取範圍上最近的點。
+ * @param {{ targetX: number, targetY: number }} target 好球帶正規化座標
+ * @returns {{ targetX: number, targetY: number }} 範圍內或不是有限數字時原樣傳回
+ */
+export function clampSwingTarget({ targetX, targetY }) {
+  // 好球帶外的部分（公尺）
+  const overX = (targetX - clampUnit(targetX)) * ZONE_HALF_WIDTH;
+  const overY = (targetY - clampUnit(targetY)) * ZONE_HALF_HEIGHT;
+  const distance = Math.hypot(overX, overY);
+  // 容許浮點誤差，已經限制過的值再限制一次才不會變
+  if (!(distance > SWING_REACH + 1e-9 && distance < Infinity)) return { targetX, targetY };
+  const scale = SWING_REACH / distance;
+  return {
+    targetX: clampUnit(targetX) + (overX * scale) / ZONE_HALF_WIDTH,
+    targetY: clampUnit(targetY) + (overY * scale) / ZONE_HALF_HEIGHT,
+  };
+}

@@ -38,6 +38,36 @@ function getSwingZone(power) {
   return { hitX, hitY, foulX: hitX + 0.25, foulY: hitY + 0.21 };
 }
 
+// 打擊框中心可以離開好球帶，但離好球帶邊緣不超過 3 個球的距離（公尺），量直線距離，所以角落是圓角。
+// client/src/scene/hitZone.js 有同一份，要一起改（測試會比對）；好球帶半寬、半高與 strikeZone.js 相同
+const SWING_REACH = 0.225;
+const ZONE_HALF_WIDTH = 0.3;
+const ZONE_HALF_HEIGHT = 0.35;
+
+const clampUnit = (value) => Math.min(Math.max(value, -1), 1);
+
+/**
+ * 把揮棒的框中心限制在範圍內，超出時取範圍上最近的點。不修改傳入的物件。
+ * @param {object | null} swing 揮棒資料
+ * @returns {object | null} 範圍內、沒揮棒或落點不是有限數字時傳回原物件（後者由 resolveAtBat 判揮空）
+ */
+function limitSwing(swing) {
+  if (!swing) return swing;
+  const { directionX, directionY } = swing;
+  // 好球帶外的部分（公尺）
+  const overX = (directionX - clampUnit(directionX)) * ZONE_HALF_WIDTH;
+  const overY = (directionY - clampUnit(directionY)) * ZONE_HALF_HEIGHT;
+  const distance = Math.hypot(overX, overY);
+  // 字串之類的值會被上面的運算轉成數字，要另外排除；容許浮點誤差，限制過的值再限制一次才不會變
+  if (!Number.isFinite(directionX) || !Number.isFinite(directionY) || !(distance > SWING_REACH + 1e-9)) return swing;
+  const scale = SWING_REACH / distance;
+  return {
+    ...swing,
+    directionX: clampUnit(directionX) + (overX * scale) / ZONE_HALF_WIDTH,
+    directionY: clampUnit(directionY) + (overY * scale) / ZONE_HALF_HEIGHT,
+  };
+}
+
 function isValidSwing({ timing, directionX, directionY, power }) {
   return [timing, directionX, directionY, power].every(Number.isFinite) && power >= 0 && power <= 1;
 }
@@ -74,9 +104,10 @@ function resolveAtBat(pitch, swing) {
   if (!isValidSwing(swing)) return miss;
 
   // timing: 0(太早) ~ 1(完美) ~ 2(太晚)；directionX/Y 是打擊框中心，與落點同一個座標
+  const { directionX, directionY } = limitSwing(swing);
   const timingError = swing.timing - 1;
-  const errorX = swing.directionX - pitch.targetX;
-  const errorY = swing.directionY - pitch.targetY;
+  const errorX = directionX - pitch.targetX;
+  const errorY = directionY - pitch.targetY;
   const { hitX, hitY, foulX, foulY } = getSwingZone(swing.power);
 
   if (!(Math.abs(timingError) < FOUL_TIMING && Math.abs(errorX) < foulX && Math.abs(errorY) < foulY)) return miss;
@@ -153,4 +184,6 @@ function determineWinner(score) {
   return 'draw';
 }
 
-module.exports = { initialCount, isValidPitch, resolveAtBat, applyResult, determineWinner, PITCH_TYPES };
+module.exports = {
+  initialCount, isValidPitch, isValidSwing, limitSwing, resolveAtBat, applyResult, determineWinner, PITCH_TYPES, SWING_REACH,
+};

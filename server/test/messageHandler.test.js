@@ -28,10 +28,13 @@ const GROUND_OUT_SWING = { ...PERFECT_SWING, directionY: 0.3 };
 const HOME_RUN_SWING = { ...PERFECT_SWING, power: 1 };
 const FLYING_FOUL_SWING = { ...PERFECT_SWING, timing: 1.4 };
 
+// 有揮棒的結果另外帶框中心的位置
+const withSwing = (result, { directionX, directionY }) => ({ ...result, swing: { directionX, directionY } });
+
 // 球飛出去時預期的 hit:result，play 的內容取自 resolveAtBat（數值由 battedBall.test.js 檢查）
 function inPlayResult(outcome, label, swing = PERFECT_SWING, { targetX = 0, targetY = 0 } = {}) {
   const { play } = resolveAtBat({ type: 'fastball', targetX, targetY }, swing);
-  return { type: 'hit:result', outcome, label, swung: true, play };
+  return withSwing({ type: 'hit:result', outcome, label, swung: true, play }, swing);
 }
 
 const HIT_RESULT = inPlayResult('hit', 'HIT!');
@@ -351,7 +354,7 @@ describe('swing:attempt', () => {
 
     handleMessage(guest, { type: 'swing:attempt', timing: 1.0, directionX: 0, directionY: 0, power: 0 });
 
-    const expected = [FOUL_RESULT, countUpdate({ strikes: 1 })];
+    const expected = [withSwing(FOUL_RESULT, PERFECT_SWING), countUpdate({ strikes: 1 })];
     assert.deepEqual(host.sent, expected);
     assert.deepEqual(guest.sent, expected);
     assert.equal(room.state, 'pitcher_turn');
@@ -364,7 +367,7 @@ describe('swing:attempt', () => {
 
     handleMessage(guest, { type: 'swing:attempt', timing: 1.6, directionX: 0, directionY: 0, power: 0 });
 
-    const expected = [MISS_RESULT, countUpdate({ strikes: 1 })];
+    const expected = [withSwing(MISS_RESULT, PERFECT_SWING), countUpdate({ strikes: 1 })];
     assert.deepEqual(host.sent, expected);
     assert.deepEqual(guest.sent, expected);
   });
@@ -376,8 +379,8 @@ describe('swing:attempt', () => {
 
     handleMessage(guest, { type: 'swing:attempt', timing: 1.6, directionX: 1.5, directionY: 0, power: 0 });
 
-    assert.deepEqual(guest.sent, [MISS_RESULT, countUpdate({ strikes: 1 })]);
-    assert.deepEqual(host.sent, [MISS_RESULT, countUpdate({ strikes: 1 })]);
+    assert.deepEqual(guest.sent, [withSwing(MISS_RESULT, { directionX: 1.5, directionY: 0 }), countUpdate({ strikes: 1 })]);
+    assert.deepEqual(host.sent, [withSwing(MISS_RESULT, { directionX: 1.5, directionY: 0 }), countUpdate({ strikes: 1 })]);
   });
 
   it('高低以這一球的 targetY 為基準，並採用訊息裡的 directionY', () => {
@@ -394,7 +397,7 @@ describe('swing:attempt', () => {
   it('採用訊息裡的 power：同一個偏差在輕點時安打、蓄滿時界外', () => {
     const { guest, room } = startGame();
     const swing = { ...PERFECT_SWING, directionX: 0.4 };
-    for (const [power, result] of [[0, inPlayResult('hit', 'HIT!', swing)], [1, FOUL_RESULT]]) {
+    for (const [power, result] of [[0, inPlayResult('hit', 'HIT!', swing)], [1, withSwing(FOUL_RESULT, swing)]]) {
       throwPitch(room);
       clearSent(guest);
       handleMessage(guest, { type: 'swing:attempt', ...swing, power });
@@ -419,7 +422,7 @@ describe('swing:attempt', () => {
       assert.deepEqual(host.sent, expected);
       assert.deepEqual(guest.sent, expected);
       assert.deepEqual(Object.keys(host.sent[0].play).sort(), [
-        'airSec', 'angle', 'by', 'direction', 'height', 'rollSec', 'rollSpeed', 'sec', 'speed',
+        'airSec', 'angle', 'by', 'direction', 'height', 'path', 'rollSec', 'rollSpeed', 'sec', 'speed', 'spin',
       ]);
       assert.equal(room.state, 'pitcher_turn');
       assert.equal(room.half, 'top');
@@ -1291,4 +1294,41 @@ it('ping 立刻得到 pong', () => {
   const ws = createFakeWs();
   handleMessage(ws, { type: 'ping' });
   assert.deepEqual(ws.sent, [{ type: 'pong' }]);
+});
+
+describe('hit:result 帶上揮棒位置', () => {
+  function swingAndRead(message, pitch) {
+    const { host, guest, room } = startGame();
+    throwPitch(room, pitch);
+    clearSent(host, guest);
+    handleMessage(guest, message);
+    assert.deepEqual(host.sent[0], guest.sent[0]);
+    return host.sent[0];
+  }
+
+  it('雙方收到限制過的框中心', () => {
+    const inside = swingAndRead({ type: 'swing:attempt', ...PERFECT_SWING, directionX: 0.4 });
+    assert.deepEqual(inside.swing, { directionX: 0.4, directionY: 0 });
+
+    const outside = swingAndRead({ type: 'swing:attempt', ...PERFECT_SWING, directionX: 9 });
+    assert.deepEqual(outside.swing, { directionX: 1.75, directionY: 0 });
+  });
+
+  it('沒揮棒或內容不合法時沒有這個欄位', () => {
+    assert.equal('swing' in swingAndRead({ type: 'pitch:no_swing' }), false);
+    for (const bad of [{ directionX: '1' }, { directionY: null }, { power: 2 }, { timing: NaN }]) {
+      assert.equal('swing' in swingAndRead({ type: 'swing:attempt', ...PERFECT_SWING, ...bad }), false);
+    }
+  });
+
+  it('揮棒紀錄拿到的也是限制過的值', () => {
+    const resolved = [];
+    configure({ onPitchResolved: (room, swing) => resolved.push(swing) });
+    try {
+      swingAndRead({ type: 'swing:attempt', ...PERFECT_SWING, directionX: 9 });
+    } finally {
+      configure({ onPitchResolved: () => {} });
+    }
+    assert.equal(resolved[0].directionX, 1.75);
+  });
 });

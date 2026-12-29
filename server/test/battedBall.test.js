@@ -8,11 +8,11 @@ const { pathToFileURL } = require('node:url');
 
 const { FIELD, FIELDERS, BAT, getContactHeight, getLaunch, resolveBattedBall } = require('../battedBall');
 
-const PLAY_KEYS = ['airSec', 'angle', 'by', 'direction', 'height', 'rollSec', 'rollSpeed', 'sec', 'speed'];
+const PLAY_KEYS = ['airSec', 'angle', 'by', 'direction', 'height', 'path', 'rollSec', 'rollSpeed', 'sec', 'speed', 'spin'];
 
 // 以離棒狀態打一球；未指定時為正中方向、擊球高度 0.85 公尺
-function bat({ direction = 0, angle = 20, speed = 42, height = 0.85 } = {}) {
-  return resolveBattedBall({ direction, angle, speed }, height);
+function bat({ direction = 0, angle = 20, speed = 42, height = 0.85, spin = 1800 } = {}) {
+  return resolveBattedBall({ direction, angle, speed, spin }, height);
 }
 
 // 以揮棒誤差打一球；未指定時三項都完美、未蓄力
@@ -20,10 +20,28 @@ function swing({ timingError = 0, missX = 0, missY = 0, power = 0, height = 0.85
   return resolveBattedBall(getLaunch({ timingError, missX, missY, power }), height);
 }
 
-// 以指定仰角剛好落在 dist 公尺處的初速
+// 以指定仰角剛好第一次落在 dist 公尺處的初速（有阻力，沒有公式解，用二分法）
 function speedFor(dist, angle, height = 0.85) {
-  const rad = (angle * Math.PI) / 180;
-  return Math.sqrt((BAT.gravity * dist ** 2) / (2 * Math.cos(rad) ** 2 * (height + dist * Math.tan(rad))));
+  let low = 1;
+  let high = 80;
+  for (let i = 0; i < 50; i += 1) {
+    const mid = (low + high) / 2;
+    if (firstLanding(bat({ angle, speed: mid, height })) < dist) low = mid;
+    else high = mid;
+  }
+  return (low + high) / 2;
+}
+
+// 第一次落地的距離；trace 是伺服器積分出的完整路徑
+function firstLanding({ trace }) {
+  return (trace.find((point) => point.landed) ?? trace.at(-1)).d;
+}
+
+// 路徑經過 dist 公尺處的高度
+function heightAt({ trace }, dist) {
+  const next = trace.findIndex((point) => point.d >= dist);
+  const [a, b] = [trace[next - 1], trace[next]];
+  return a.y + ((b.y - a.y) * (dist - a.d)) / (b.d - a.d);
 }
 
 function near(actual, expected, tolerance, message = '') {
@@ -34,37 +52,89 @@ function importClient(file) {
   return import(pathToFileURL(path.join(__dirname, '../../client/src/scene', file)));
 }
 
+const BASE = { timingError: 0, missX: 0, missY: 0, power: 0 };
+
 describe('getLaunch', () => {
-  it('三項都完美：正中方向、仰角 20 度，初速依蓄力由 42 到 59', () => {
-    for (const [power, speed] of [[0, 42], [0.5, 50.5], [1, 59]]) {
-      assert.deepEqual(getLaunch({ timingError: 0, missX: 0, missY: 0, power }), { direction: 0, angle: 20, speed });
+  it('三項都完美：正中方向，仰角、初速與後旋取基準值，蓄力只加初速', () => {
+    for (const power of [0, 0.5, 1]) {
+      assert.deepEqual(getLaunch({ ...BASE, power }), {
+        direction: 0, angle: BAT.angle, speed: BAT.speed + BAT.speedPower * power, spin: 1800,
+      });
     }
   });
 
   it('揮早往左外野（負）、揮晚往右外野（正），75 毫秒為 45 度', () => {
-    near(getLaunch({ timingError: -0.3, missX: 0, missY: 0, power: 0 }).direction, -45, 1e-9);
-    near(getLaunch({ timingError: -0.1, missX: 0, missY: 0, power: 0 }).direction, -15, 1e-9);
-    near(getLaunch({ timingError: 0.1, missX: 0, missY: 0, power: 0 }).direction, 15, 1e-9);
+    near(getLaunch({ ...BASE, timingError: -0.3 }).direction, -45, 1e-9);
+    near(getLaunch({ ...BASE, timingError: -0.1 }).direction, -15, 1e-9);
+    near(getLaunch({ ...BASE, timingError: 0.1 }).direction, 15, 1e-9);
   });
 
-  it('missY 為正（球在框的上半部）仰角變大，範圍 -14 到 54 度', () => {
-    assert.equal(getLaunch({ timingError: 0, missX: 0, missY: 1, power: 0 }).angle, 54);
-    assert.equal(getLaunch({ timingError: 0, missX: 0, missY: -1, power: 0 }).angle, -14);
+  it('missY 為正（打中球的下緣）仰角與後旋都變大', () => {
+    const high = getLaunch({ ...BASE, missY: 1 });
+    const low = getLaunch({ ...BASE, missY: -1 });
+    assert.equal(high.angle, BAT.angle + BAT.angleSpan);
+    assert.equal(low.angle, BAT.angle - BAT.angleSpan);
+    assert.equal(high.spin, 3300);
+    assert.equal(low.spin, 300);
   });
 
-  it('左右誤差只降低初速，不影響方向；正負對稱', () => {
+  it('左右、高低與時機誤差只降低初速，不影響方向；正負對稱', () => {
+    const full = getLaunch(BASE).speed;
     for (const missX of [0.8, -0.8]) {
-      const launch = getLaunch({ timingError: 0, missX, missY: 0, power: 0 });
+      const launch = getLaunch({ ...BASE, missX });
       assert.equal(launch.direction, 0);
-      assert.equal(launch.angle, 20);
-      near(launch.speed, 42 * (1 - 0.2 * 0.64), 1e-9);
+      near(launch.speed, full * (1 - 0.2 * 0.64), 1e-9);
+    }
+    near(getLaunch({ ...BASE, missY: 0.5 }).speed, full * 0.925, 1e-9);
+    near(getLaunch({ ...BASE, timingError: 0.15 }).speed, full * 0.95, 1e-9);
+    near(getLaunch({ ...BASE, timingError: 0.49 }).speed, full * 0.8, 1e-9);
+  });
+});
+
+describe('飛行', () => {
+  it('阻力與後旋升力：重現原型的最高點、滯空與落點', () => {
+    // [初速, 仰角, 後旋, 最高, 滯空, 落點]
+    for (const [speed, angle, spin, apex, airSec, landing] of [
+      [36, 22, 1800, 7.5, 2.13, 52],
+      [41.7, 30, 2175, 15.6, 3.07, 69],
+      [45.3, 38, 2550, 24.5, 3.75, 74],
+    ]) {
+      const result = bat({ speed, angle, spin });
+      near(Math.max(...result.trace.map((point) => point.y)), apex, 0.2, `${angle} 度最高點`);
+      near(result.play.airSec, airSec, 0.05, `${angle} 度滯空`);
+      near(firstLanding(result), landing, 1, `${angle} 度落點`);
     }
   });
 
-  it('高低與時機誤差也降低初速；超出界外線後時機的損失不再增加', () => {
-    near(getLaunch({ timingError: 0, missX: 0, missY: 0.5, power: 0 }).speed, 42 * 0.925, 1e-9);
-    near(getLaunch({ timingError: 0.15, missX: 0, missY: 0, power: 0 }).speed, 42 * 0.95, 1e-9);
-    near(getLaunch({ timingError: 0.49, missX: 0, missY: 0, power: 0 }).speed, 42 * 0.8, 1e-9);
+  it('後旋越多飛得越久；上旋掉得快', () => {
+    const [top, none, back] = [-1500, 0, 2500].map((spin) => bat({ speed: 38, angle: 30, spin }).play.airSec);
+    assert.ok(top < none && none < back, `${top} ${none} ${back}`);
+  });
+});
+
+describe('落地後', () => {
+  it('打在球框最下緣的球，不論蓄力與擊球高度都滾不出內野', () => {
+    for (let step = 0; step <= 10; step += 1) {
+      for (const height of [0.29, 0.85, 1.41]) {
+        assert.equal(swing({ missY: -1, power: step / 10, height }).outcome, 'ground_out', `蓄力 ${step / 10}`);
+      }
+    }
+  });
+
+  const landings = ({ trace }) => trace.filter((point) => point.landed);
+
+  it('彈起越彈越低，之後滾動；彈跳最多 3 次', () => {
+    const result = bat({ speed: 40, angle: 38 });
+    const bounces = landings(result);
+    assert.ok(bounces.length >= 2 && bounces.length <= 4, `落地 ${bounces.length} 次`);
+    const peaks = bounces.slice(0, -1).map((from, i) =>
+      Math.max(...result.trace.filter((p) => p.t >= from.t && p.t <= bounces[i + 1].t).map((p) => p.y)));
+    peaks.forEach((peak, i) => {
+      assert.ok(peak >= 0.15, `彈起 ${peak}`);
+      if (i > 0) assert.ok(peak < peaks[i - 1]);
+    });
+    const last = bounces.at(-1);
+    assert.ok(result.trace.filter((p) => p.t > last.t).every((p) => p.y === 0), '之後貼地滾');
   });
 });
 
@@ -72,62 +142,86 @@ describe('resolveBattedBall 的判定順序', () => {
   it('方向角達到 45 度為界外，44.9 度不是；兩側相同', () => {
     for (const side of [-1, 1]) {
       assert.equal(bat({ direction: side * 45 }).outcome, 'foul');
-      assert.equal(bat({ direction: side * 44.9 }).outcome, 'hit');
+      assert.notEqual(bat({ direction: side * 44.9 }).outcome, 'foul');
     }
   });
 
-  it('界外優先於其他規則：落在界外的高飛球與飛過牆的球都不是出局或全壘打', () => {
+  it('界外優先於其他規則，只飛到第一次落地', () => {
     for (const fields of [{ angle: 50, speed: 24 }, { angle: 35, speed: 59 }]) {
-      const { outcome, play } = bat({ direction: 60, ...fields });
+      const { outcome, play, dist } = bat({ direction: 60, ...fields });
       assert.equal(outcome, 'foul');
       assert.equal(play.by, null);
+      near(play.airSec + play.rollSec, play.airSec, 1e-9);
+      assert.ok(dist > 0);
     }
   });
 
-  it('低平球經過內野手面前、高度在 2.2 公尺以下為接殺，高過就飛過去', () => {
-    const low = bat({ direction: -13, angle: 10, speed: 40 });
+  it('還沒落地就經過內野手、高度在 2.2 公尺以下為接殺', () => {
+    const low = bat({ direction: -13, angle: 8, speed: 40 });
     assert.deepEqual([low.outcome, low.play.by], ['fly_out', 'SS']);
-    assert.ok(low.dist < 29, '在落地前接到');
+    assert.ok(low.trace.at(-1).y > 0 && low.trace.at(-1).y <= BAT.reach, '在落地前接到');
+    assert.ok(Math.abs(low.dist - 29) <= 3.2 + 1e-6);
+  });
 
-    // 同樣經過圈心，剛好高過與低於 2.2 公尺
-    const heightAt = (angle) => {
-      const rad = (angle * Math.PI) / 180;
-      const t = 29 / (40 * Math.cos(rad));
-      return 0.85 + 40 * Math.sin(rad) * t - (BAT.gravity * t * t) / 2;
-    };
-    let below = 10;
-    let above = 30;
-    for (let i = 0; i < 60; i += 1) {
-      const mid = (below + above) / 2;
-      if (heightAt(mid) < 2.2) below = mid;
-      else above = mid;
+  it('高過 2.2 公尺就越過內野手', () => {
+    const over = bat({ direction: -13, angle: 20, speed: 40 });
+    assert.ok(heightAt(over, 25.8) > BAT.reach, '前提：到守備圈時已經太高');
+    assert.notEqual(over.play.by, 'SS');
+  });
+
+  it('彈起後高過 2.2 公尺也越過內野手；彈得低才處理掉', () => {
+    // 往地上猛砸的一球才彈得過內野手（實際打擊的仰角範圍到不了，這裡直接給離棒狀態）
+    const high = bat({ direction: -13, angle: -40, speed: 80 });
+    for (const dist of [25.5, 29, 32.5]) assert.ok(heightAt(high, dist) > BAT.reach, `前提：${dist} 公尺處太高`);
+    assert.notEqual(high.play.by, 'SS');
+
+    const low = bat({ direction: -13, angle: 8, speed: 30 });
+    assert.deepEqual([low.outcome, low.play.by], ['ground_out', 'SS']);
+  });
+
+  it('到牆邊時高於 2.5 公尺為全壘打，結果在過牆時確定，球飛到落地', () => {
+    const result = bat({ speed: 50, angle: 30 });
+    assert.equal(result.outcome, 'home_run');
+    assert.ok(heightAt(result, FIELD.fence) > FIELD.fenceHeight);
+    assert.ok(result.dist > FIELD.fence);
+    assert.ok(result.play.sec < result.play.airSec);
+    near(result.trace.at(-1).y, 0, 1e-9);
+  });
+
+  it('低於牆高就撞牆：停在牆腳的安打', () => {
+    // 找出剛好過牆的初速，稍微慢一點就撞牆
+    let low = 30;
+    let high = 60;
+    for (let i = 0; i < 40; i += 1) {
+      const mid = (low + high) / 2;
+      if (bat({ speed: mid, angle: 20 }).outcome === 'home_run') high = mid;
+      else low = mid;
     }
-    assert.equal(bat({ direction: -13, angle: below - 0.01, speed: 40 }).outcome, 'fly_out');
-    assert.notEqual(bat({ direction: -13, angle: above + 0.01, speed: 40 }).play.by, 'SS');
-  });
-
-  it('到牆邊時高於 2.5 公尺為全壘打，低於則是停在牆腳前 0.5 公尺的安打', () => {
-    // 仰角 20 度、到 75 公尺處剛好高 2.5 公尺的初速
-    const edge = speedFor(75, 20, 0.85 - 2.5);
-
-    const over = bat({ speed: edge + 0.01 });
-    assert.equal(over.outcome, 'home_run');
-    assert.ok(over.dist > 75);
-    assert.ok(over.play.sec < over.play.airSec, '過牆的瞬間結果就確定，球繼續飛');
-    near(over.play.sec, 75 / ((edge + 0.01) * Math.cos(Math.PI / 9)), 1e-9);
-
-    const wall = bat({ speed: edge - 0.01 });
+    const wall = bat({ speed: low - 0.01, angle: 20 });
     assert.equal(wall.outcome, 'hit');
-    near(wall.dist, 74.5, 1e-9);
-    assert.equal(wall.play.rollSec, 0);
-    assert.ok(wall.play.speed < edge - 0.01, '改送剛好落在牆腳的初速');
-    near(wall.play.speed, speedFor(74.5, 20), 1e-9);
+    near(wall.dist, FIELD.fence - BAT.wallGap, 1e-9);
+    near(wall.trace.at(-1).y, 0, 1e-9);
+    assert.ok(wall.trace.every((point) => point.d <= FIELD.fence - BAT.wallGap + 1e-9));
+    assert.ok(wall.play.sec <= wall.play.airSec + wall.play.rollSec + 1e-9);
   });
 
-  it('落在外野手的圈內為接殺，圈外為安打', () => {
-    // 左外野手在 56 公尺、半徑 9.5 公尺：46.5 到 65.5
+  it('落地後才到牆：停在牆腳，不算場地二壘打', () => {
+    let found = 0;
+    for (let speed = 40; speed < 60; speed += 0.25) {
+      const result = bat({ speed, angle: 14 });
+      const landed = result.trace.find((point) => point.landed);
+      if (!landed || landed.d >= FIELD.fence - BAT.wallGap || result.dist < FIELD.fence - BAT.wallGap - 1e-6) continue;
+      found += 1;
+      assert.equal(result.outcome, 'hit');
+      assert.ok(result.trace.every((point) => point.d <= FIELD.fence - BAT.wallGap + 1e-9));
+    }
+    assert.ok(found > 0);
+  });
+
+  it('直接落在外野手的圈內為接殺，圈外為安打', () => {
+    // 左外野手在 56 公尺、半徑 8.5 公尺：47.5 到 64.5
     for (const [dist, outcome, by] of [
-      [46.4, 'hit', null], [46.6, 'fly_out', 'LF'], [65.4, 'fly_out', 'LF'], [65.6, 'hit', null],
+      [47.2, 'hit', null], [47.8, 'fly_out', 'LF'], [64.2, 'fly_out', 'LF'], [64.8, 'hit', null],
     ]) {
       const result = bat({ direction: -35, angle: 45, speed: speedFor(dist, 45) });
       assert.deepEqual([result.outcome, result.play.by], [outcome, by], `${dist} 公尺`);
@@ -142,73 +236,33 @@ describe('resolveBattedBall 的判定順序', () => {
   });
 
   it('內野高飛：落在內野空地、仰角 25 度以上為接殺，由整個內野接到', () => {
-    const inside = bat({ angle: 45, speed: speedFor(29.9, 45) });
+    const inside = bat({ angle: 45, speed: speedFor(29.8, 45) });
     assert.deepEqual([inside.outcome, inside.play.by], ['fly_out', 'infield']);
-    assert.equal(bat({ angle: 45, speed: speedFor(30.1, 45) }).outcome, 'hit');
+    assert.equal(bat({ angle: 45, speed: speedFor(30.2, 45) }).outcome, 'hit');
 
-    assert.equal(bat({ angle: 25.1, speed: speedFor(20, 25.1) }).outcome, 'fly_out');
-    assert.equal(bat({ angle: 24.9, speed: speedFor(20, 24.9) }).outcome, 'ground_out');
+    assert.equal(bat({ angle: 25.1, speed: speedFor(15, 25.1) }).outcome, 'fly_out');
+    assert.equal(bat({ angle: 24.9, speed: speedFor(15, 24.9) }).outcome, 'ground_out');
   });
 
-  it('滾地球：滾進內野手的圈、停在內野都是出局，滾出內野是安打', () => {
-    const toFielder = bat({ direction: -13, angle: 0, speed: 40 });
+  it('滾地球：內野手處理掉、停在內野都是出局，越過 30 公尺是安打', () => {
+    const toFielder = bat({ direction: -13, angle: -5, speed: 40 });
     assert.deepEqual([toFielder.outcome, toFielder.play.by], ['ground_out', 'SS']);
-    near(toFielder.dist, 29, 1e-9);
 
-    const stopped = bat({ angle: -7, speed: 40 });
+    const stopped = bat({ angle: -7, speed: 25 });
     assert.deepEqual([stopped.outcome, stopped.play.by], ['ground_out', 'infield']);
     assert.ok(stopped.dist < FIELD.infield);
+    near(stopped.play.sec, stopped.play.airSec + stopped.play.rollSec, 1e-9);
 
-    const through = bat({ angle: -7, speed: 45 });
+    const through = bat({ angle: -7, speed: 50 });
     assert.deepEqual([through.outcome, through.play.by], ['hit', null]);
     assert.ok(through.dist > FIELD.infield);
     assert.ok(through.play.sec < through.play.airSec + through.play.rollSec, '滾出內野就確定，球繼續滾');
   });
 
   it('外野安打滾到外野手的圈邊就停下，仍是安打', () => {
-    const { outcome, dist, play } = bat({ direction: 22, angle: 20, speed: 40 });
-    const edge = 56 - 9.5;
+    const { outcome, dist, play } = bat({ direction: 22, angle: 8, speed: 40 });
     assert.deepEqual([outcome, play.by], ['hit', null]);
-    near(dist, edge, 1e-9);
-  });
-});
-
-describe('落地與滾動', () => {
-  it('規格第 2 節的四個例子', () => {
-    for (const [missY, power, landing, end, outcome] of [
-      [-0.3, 0, 26.6, 46.9, 'hit'],
-      [-0.25, 0, 30.2, 48.5, 'hit'],
-      [0.4, 0, 60.2, 67.0, 'hit'],
-    ]) {
-      const { play, dist, ...result } = swing({ missY, power });
-      assert.equal(result.outcome, outcome);
-      near(play.speed * Math.cos((play.angle * Math.PI) / 180) * play.airSec, landing, 0.06, `my ${missY} 落地`);
-      near(dist, end, 0.06, `my ${missY} 停點`);
-    }
-    // 「低球」：最低的壞球，擊球高度 0.29 公尺
-    const low = swing({ missY: -0.99, power: 1, height: getContactHeight(-1.6) });
-    assert.equal(low.outcome, 'ground_out');
-    near(low.play.speed * Math.cos((low.play.angle * Math.PI) / 180) * low.play.airSec, 1.2, 0.06);
-    near(low.dist, 19.4, 0.06);
-  });
-
-  it('仰角低於 -11 度時，不論蓄力都滾不出內野', () => {
-    for (let missY = -1; missY <= -31.1 / 34; missY += 0.005) {
-      for (let power = 0; power <= 1; power += 0.1) {
-        for (const height of [0.29, 0.85, 1.41]) {
-          assert.equal(swing({ missY, power, height }).outcome, 'ground_out', `my ${missY} 蓄力 ${power}`);
-        }
-      }
-    }
-  });
-
-  it('跨過 30 公尺落地時停點沒有跳動', () => {
-    let previous = null;
-    for (let missY = -0.5; missY < 0.2; missY += 0.002) {
-      const { outcome, dist } = swing({ missY });
-      if (outcome === 'hit' && previous !== null) near(dist, previous, 0.3, `my ${missY.toFixed(3)}`);
-      previous = outcome === 'hit' ? dist : null;
-    }
+    near(dist, 56 - 8.5, 0.05);
   });
 });
 
@@ -267,28 +321,55 @@ describe('回傳的資料', () => {
     }
   });
 
+  it('path 是每 0.05 秒一點的整數公分，節點含落地點與真正的終點', () => {
+    for (const { result: { dist, play, trace } } of results) {
+      const { d, y, knots } = play.path;
+      const end = play.airSec + play.rollSec;
+      assert.equal(d.length, y.length);
+      assert.ok((d.length - 1) * 0.05 < end + 1e-9 && d.length * 0.05 >= end - 1e-9, `${d.length} 點，全長 ${end} 秒`);
+      assert.ok([...d, ...y, ...knots.flat()].every((value) => Number.isInteger(value) && value >= 0));
+      const [ms, endD, endY] = knots.at(-1);
+      near(ms / 1000, end, 0.001);
+      near(endD / 100, dist, 0.005);
+      near(endY / 100, trace.at(-1).y, 0.005);
+    }
+  });
+
+  it('整則訊息不超過 2 KB', () => {
+    const longest = Math.max(...results.map(({ result: { outcome, play } }) => Buffer.byteLength(JSON.stringify({
+      type: 'hit:result', outcome, label: 'GROUND OUT', swung: true,
+      swing: { directionX: -1.2345678901234567, directionY: -1.2345678901234567 }, play,
+    }))));
+    assert.ok(longest <= 2048, `最長 ${longest}`);
+  });
+
   it('同樣的輸入得到同樣的結果', () => {
     for (const { input, result } of results) assert.deepEqual(swing(input), result);
   });
 
-  it('用戶端的球場與守備員常數相同，畫出的終點就是伺服器的落點', async () => {
+  it('用戶端的球場與守備員常數相同', async () => {
     const client = await importClient('battedBall.js');
     assert.deepEqual(client.FIELD, FIELD);
     assert.deepEqual(client.FIELDERS, FIELDERS);
+  });
 
-    for (const { input, result: { dist, play } } of results) {
-      const [x, y, z] = client.getBattedPosition(play, play.airSec + play.rollSec);
-      const rad = (play.direction * Math.PI) / 180;
+  it('用戶端照 path 畫：終點就是伺服器的落點，途中差不到 5 公分（彈跳點附近 15 公分）', async () => {
+    const client = await importClient('battedBall.js');
+    for (const { input, result: { dist, play, trace } } of results) {
       const message = JSON.stringify(input);
-      near(x, Math.sin(rad) * dist, 1e-6, message);
-      near(z, -Math.cos(rad) * dist, 1e-6, message);
-      // 低平球在空中被接到，高度不超過手搆得到的 2.2 公尺；其餘都在地上
-      assert.ok(y >= 0 && y <= (play.by !== null && play.rollSec === 0 ? BAT.reach : 1e-6), message);
+      const rad = (play.direction * Math.PI) / 180;
+      const [x, y, z] = client.getBattedPosition(play, 1000);
+      near(x, Math.sin(rad) * dist, 0.006, message);
+      near(z, -Math.cos(rad) * dist, 0.006, message);
+      near(y, trace.at(-1).y, 0.006, message);
 
-      // 終點的高度會夾在地面，看不出重力不同，另外比對飛行途中
-      const half = play.airSec / 2;
-      const midHeight = play.height + play.speed * Math.sin((play.angle * Math.PI) / 180) * half - (BAT.gravity * half * half) / 2;
-      near(client.getBattedPosition(play, half)[1], midHeight, 1e-9, message);
+      const bounces = trace.filter((point) => point.landed).map((point) => point.t);
+      for (const point of trace) {
+        const [px, py, pz] = client.getBattedPosition(play, point.t);
+        const error = Math.hypot(Math.hypot(px, pz) - point.d, py - point.y);
+        const limit = bounces.some((t) => Math.abs(t - point.t) < 0.06) ? 0.15 : 0.05;
+        assert.ok(error <= limit, `${message} t=${point.t.toFixed(3)} 差 ${error.toFixed(3)}`);
+      }
     }
   });
 });
