@@ -4,7 +4,9 @@ import { createConnection } from './connection';
 import { createResultHold, getHoldTimes } from './resultHold';
 import { createRematch } from './rematch';
 import { greet } from './greeting';
-import { createNickname, readNames } from './nickname';
+import { createNickname, readNames, readVerified } from './nickname';
+import { readAccount, readAuthReturn } from './account';
+import { createProfileLoader } from './profile';
 import { getBatterSwing } from './components/resultText';
 import { getContactDelay } from './scene/pitchTiming';
 import { loadPlayerModels } from './scene/playerAssets';
@@ -25,6 +27,13 @@ const resultHold = createResultHold({
 let pendingJoinId = readRoomParam();
 // 觀戰連結（?watch=）。留在網址上，重新整理會回到同一場；同時有兩個參數時以觀戰為準，才不會佔走對手的位置
 const watchId = readWatchId(window.location.search);
+
+// 登入或刪除沒有完成時，伺服器轉回首頁並在網址上做記號
+const authReturn = readAuthReturn(window.location.href);
+if (authReturn) {
+  useGameStore.getState().setLobbyError(authReturn.error);
+  window.history.replaceState(window.history.state, '', authReturn.url);
+}
 
 function readRoomParam() {
   const roomParam = new URLSearchParams(window.location.search).get('room');
@@ -74,6 +83,10 @@ export function restartWatching() {
 const titleNotice = createTitleNotice(document);
 const rematch = createRematch({ getStore: useGameStore.getState, send });
 
+const profile = createProfileLoader({ getStore: useGameStore.getState, send });
+/** 打開個人頁面、重新連上與「再試一次」 */
+export const requestProfile = () => profile.request();
+
 /** 結果畫面按「再來一局」 */
 export const requestRematch = () => rematch.request();
 
@@ -82,14 +95,21 @@ document.addEventListener('visibilitychange', () => {
   watching?.visibilityChanged(document.hidden, performance.now());
 });
 
-function handleOpen() {
+function handleOpen(firstMessage) {
+  // 先套用帳號再送出任何訊息，否則瀏覽器裡的舊名字會蓋掉帳號的
+  const account = readAccount(firstMessage);
+  useGameStore.getState().setAccount(account);
   greet({
+    accountName: account?.name,
+    isNamed: account?.named,
     isModelLoaded: useGameStore.getState().modelLoad.status === 'ready',
     send,
     nickname,
     watching,
     joinFromShareLink,
   });
+  // 帳號裡已經有暱稱，不必再問
+  if (account?.name && useGameStore.getState().inviteRoomId) acceptInvite();
 }
 
 // 連上之後才載入完成時回報
@@ -171,9 +191,13 @@ window.addEventListener('pageshow', (event) => {
     if (watching.needsConnection()) restartWatching();
     return;
   }
-  const wasInvited = useGameStore.getState().inviteRoomId !== null;
+  const { inviteRoomId, isRequestingRoom } = useGameStore.getState();
   returnToLobby();
-  if (wasInvited) useGameStore.getState().setConnectionLost(true); // 邀請作廢了，要說明為什麼回到首頁
+  if (inviteRoomId) {
+    // 代碼還沒送出（例如在 Google 的頁面按了上一頁）：保留邀請。送出了就作廢，要說明為什麼回到首頁
+    if (isRequestingRoom) useGameStore.getState().setConnectionLost(true);
+    else useGameStore.getState().setInviteRoomId(inviteRoomId);
+  }
   connect();
   loadPlayerModels(); // 離開時還沒載入完的話，下載可能已被中斷
 });
@@ -224,7 +248,7 @@ function handleServerMessage(msg) {
       store.setRoom(store.roomId, msg.role);
       store.setSeat(msg.seat);
       store.setOpponentLoaded(msg.opponentLoaded);
-      store.setNames(readNames(msg.names));
+      store.setNames(readNames(msg.names), readVerified(msg.verified));
       store.setGamePhase('loading');
       break;
     case 'game:ready':
@@ -235,7 +259,7 @@ function handleServerMessage(msg) {
       rematch.reset();
       cancelResultHold();
       store.resetMatch();
-      store.setNames(readNames(msg.names)); // 在 resetMatch 之後
+      store.setNames(readNames(msg.names), readVerified(msg.verified)); // 在 resetMatch 之後
       store.setGamePhase('playing');
       break;
     case 'room:public':
@@ -303,6 +327,9 @@ function handleServerMessage(msg) {
       break;
     case 'room:rematch':
       rematch.reply(msg);
+      break;
+    case 'account:profile':
+      profile.reply(msg);
       break;
     case 'opponent:disconnected':
       titleNotice.clear();

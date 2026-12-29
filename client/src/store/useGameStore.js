@@ -25,6 +25,10 @@ export const useGameStore = create((set) => ({
   nickname: '',         // 暱稱輸入欄位的內容，確定輸入前可能還沒整理過；與單場比賽無關
   inviteRoomId: null,   // 從邀請連結進來、正在問暱稱的房間代碼；加入有回應或離開大廳流程時清掉
   names: { host: null, guest: null }, // 這一場兩個席位的暱稱，沒有取名為 null
+  verified: { host: false, guest: false }, // 兩個席位是不是登入者，與 names 一起設定
+  account: undefined,   // 登入的帳號 { name }；null 是訪客；undefined 代表這裡沒有登入。與單場比賽無關
+  isProfileOpen: false, // 首頁上打開了個人頁面；離開首頁時關閉
+  profile: null,        // 個人頁面的資料 { status, data }，見 profile.js；與單場比賽無關
   gameState: 'pitcher_turn', // 'pitcher_turn' | 'ball_in_flight'
   count: { strikes: 0, balls: 0, outs: 0 },
   score: { host: 0, guest: 0 }, // 以席位為鍵；「你 / 對手」的對應見 scoreSelectors.js
@@ -49,13 +53,16 @@ export const useGameStore = create((set) => ({
   endRoomRequest: (error = null) => set({ isRequestingRoom: false, inviteRoomId: null, lobbyError: error }),
   setNickname: (nickname) => set({ nickname }),
   setInviteRoomId: (inviteRoomId) => set({ inviteRoomId }),
-  setNames: (names) => set({ names }),
+  setNames: (names, verified = { host: false, guest: false }) => set({ names, verified }),
+  setAccount: (account) => set({ account }),
+  setProfileOpen: (isProfileOpen) => set({ isProfileOpen }),
+  setProfile: (profile) => set({ profile }),
   setModelLoad: (modelLoad) => set({ modelLoad }),
   setOpponentLoaded: (loaded) => set({ opponentLoaded: loaded }),
   setConnectionLost: (lost) => set({ connectionLost: lost }),
   setRoom: (roomId, role) => set({ roomId, role }),
   setSeat: (seat) => set({ seat }),
-  setGamePhase: (phase) => set({ gamePhase: phase }),
+  setGamePhase: (phase) => set({ gamePhase: phase, ...(phase !== 'lobby' && { isProfileOpen: false }) }),
   startWatching: () => set({ isSpectator: true, roomId: null, role: null, seat: null }),
   setWatchStatus: (status) => set({ watchStatus: status }),
   setSpectating: (spectating) => set({ spectating }),
@@ -87,6 +94,7 @@ export const useGameStore = create((set) => ({
     isRequestingRoom: false,
     inviteRoomId: null,
     names: { host: null, guest: null },
+    verified: { host: false, guest: false },
     gameState: 'pitcher_turn',
     count: { strikes: 0, balls: 0, outs: 0 },
     score: { host: 0, guest: 0 },

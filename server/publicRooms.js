@@ -2,7 +2,7 @@
 // 公開房間：房主的開關、首頁列表的內容，以及推送給在首頁的人。
 // 列表每次都由房間資料產生，不另外維護名單；不可包含房間代碼，也不可讓人推測私人房間的存在。
 const { nanoid } = require('nanoid');
-const { getNames, getRoomByWs, getRooms, sendTo } = require('./room');
+const { getNames, getRoomByWs, getRooms, getVerified, sendTo } = require('./room');
 
 const LIST_ID_LENGTH = 12; // 要猜不到，與觀戰代碼相同
 const LIVE_STATES = new Set(['loading', 'pitcher_turn', 'ball_in_flight']); // 打完後停在結果畫面的不列出
@@ -49,7 +49,7 @@ function createRoomListPusher({ getSockets, maxListed, pushMs }) {
     const { waiting, playing } = getListedRooms(maxListed);
     // 等待時間不算變動，否則每次都不同。房主的名字隨 listId 固定；比賽中的要另外比對：
     // 第一球前對手換人時，watchId 與人數可能都和上次送出的相同
-    const key = JSON.stringify([waiting.map((r) => r.listId), playing.map((r) => [r.watchId, r.spectators.size, getNames(r)])]);
+    const key = JSON.stringify([waiting.map((r) => r.listId), playing.map((r) => [r.watchId, r.spectators.size, getNames(r), getVerified(r)])]);
     const now = Date.now();
     for (const ws of getSockets()) {
       if (getRoomByWs(ws) || ws._watching) ws._listKey = undefined;
@@ -57,8 +57,16 @@ function createRoomListPusher({ getSockets, maxListed, pushMs }) {
         ws._listKey = key;
         sendTo(ws, 'room:list', {
           // 送已經過多久而不是時刻：兩台電腦的時鐘可能不同
-          waiting: waiting.map((r) => ({ listId: r.listId, name: getNames(r).host, waitedSec: Math.floor((now - r.createdAt) / 1000) })),
-          playing: playing.map((r) => ({ watchId: r.watchId, watching: r.spectators.size, names: getNames(r) })),
+          waiting: waiting.map((r) => ({
+            listId: r.listId,
+            name: getNames(r).host,
+            waitedSec: Math.floor((now - r.createdAt) / 1000),
+            ...(getVerified(r)?.host && { verified: true }),
+          })),
+          playing: playing.map((r) => {
+            const verified = getVerified(r);
+            return { watchId: r.watchId, watching: r.spectators.size, names: getNames(r), ...(verified && { verified }) };
+          }),
         });
       } else if (ws._listKey !== key) {
         timer ??= setTimeout(() => {

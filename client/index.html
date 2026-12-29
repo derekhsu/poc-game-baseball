@@ -7,10 +7,20 @@
     <style>
       * { margin: 0; padding: 0; box-sizing: border-box; }
       body { background: #1a1a2e; overflow: hidden; }
+      /* 首頁右上角自己的名字：寬畫面一行；窄畫面分兩行，12 個全形字才不會蓋到標題 */
+      .account-own { column-gap: 14px; }
+      @media (max-width: 959px) { .account-own { flex-direction: column; line-height: 17px; } }
     </style>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- React 掛載後會換掉這段。不執行 JavaScript 的讀者（包含 Google 的審查）也看得到遊戲說明與政策連結 -->
+    <div id="root">
+      <div style="padding: 48px 24px; color: #fff; font-family: sans-serif; text-align: center; line-height: 1.8">
+        <h1>⚾ Baseball 1v1</h1>
+        <p>兩個人輪流投球與打擊的線上棒球。不登入也能玩。</p>
+        <p><a href="/privacy.html" style="color: #aaa">隱私權政策</a></p>
+      </div>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

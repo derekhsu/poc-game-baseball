@@ -4,6 +4,7 @@ import { requestRoom } from '../socket';
 import { useGameStore } from '../store/useGameStore';
 import { getRowLines, hasNewRows, holdRows, toRows } from './roomRows';
 import { getWaitedText } from './waitedText';
+import VerifiedBadge from './VerifiedBadge';
 
 const TICK_MS = 10000; // 等待時間只顯示到分鐘
 
@@ -81,10 +82,12 @@ function RowText({ title, detail }) {
   return (
     <div style={{ flex: 1, minWidth: 0, lineHeight: '14px' }}>
       <div style={titleLine}>
-        {title.map((name, index) => (
+        {title.map(({ name, verified }, index) => (
           <Fragment key={index}>
             {index > 0 && <span style={{ color: '#aaa' }}>對</span>}
             <span style={ellipsis}>{name}</span>
+            {/* 勾勾緊跟著名字，名字被截斷時它仍在 */}
+            {verified && <span style={{ marginLeft: -2 }}><VerifiedBadge size={12} /></span>}
           </Fragment>
         ))}
       </div>
@@ -93,11 +96,11 @@ function RowText({ title, detail }) {
   );
 }
 
-const titleLine = { display: 'flex', gap: 6, fontSize: 12, fontWeight: 'bold' };
+const titleLine = { display: 'flex', gap: 4, fontSize: 12, fontWeight: 'bold' };
 const ellipsis = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 
 // 高度固定：列表更新時，旁邊的按鈕不會移位
-const panel = { display: 'flex', flexDirection: 'column', gap: 10, width: 440, maxWidth: '90vw', height: 240, padding: 16, border: '1px solid #ffffff33', borderRadius: 8 };
+const panel = { display: 'flex', flexDirection: 'column', gap: 10, width: 456, maxWidth: '90vw', height: 240, padding: 16, border: '1px solid #ffffff33', borderRadius: 8 };
 const header = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', whiteSpace: 'nowrap' };
 const note = { fontSize: 14, color: '#aaa', lineHeight: 1.6 };
 const list = { listStyle: 'none', overflowY: 'auto', minHeight: 0, colorScheme: 'dark' }; // 很長時只在這個區塊內捲動

@@ -1,5 +1,5 @@
 // server/messageHandler.js
-const { createMatchState, removeGuest, createRoom, countRooms, getJoinError, joinRoom, findRoomByListId, getRoomByWs, removePlayer, getNames, broadcast, sendToSpectators, sendTo } = require('./room');
+const { createMatchState, removeGuest, createRoom, countRooms, getJoinError, joinRoom, findRoomByListId, getRoomByWs, removePlayer, getNames, getVerified, getAccounts, broadcast, sendToSpectators, sendTo } = require('./room');
 const { announceStart, setSpectating, spectate, stopWatching, endSpectating } = require('./spectators');
 const { setIdentity } = require('./nickname');
 const { setPublic, relist } = require('./publicRooms');
@@ -9,6 +9,9 @@ const { isValidPitch, resolveAtBat, applyResult, determineWinner } = require('./
 let maxRooms = Infinity;
 let spectatorLimits = { maxSpectators: Infinity, maxSpectatorsPerRoom: Infinity };
 let onPitchResolved = () => {};
+let onRename = () => {};
+let onResult = () => {};
+let getProfile = () => null;
 
 /**
  * @param {object} options
@@ -17,9 +20,15 @@ let onPitchResolved = () => {};
  * @param {number} [options.maxSpectatorsPerRoom] 每場的觀戰人數上限
  * @param {(room: object, swing: object | null, result: object) => void} [options.onPitchResolved]
  *   每一球判定後、更新計數前呼叫一次
+ * @param {(accountId: string, name: string | null) => void} [options.onRename] 登入者的暱稱有變動時呼叫
+ * @param {(result: { accounts: object, score: object, winner: string }) => void} [options.onResult]
+ *   兩個不同的登入者打完一場時呼叫一次；accounts、score 以席位為鍵
+ * @param {(accountId: string) => object | null} [options.getProfile] 個人頁面的內容
  */
 function configure(options) {
-  ({ maxRooms = Infinity, onPitchResolved = () => {} } = options);
+  ({
+    maxRooms = Infinity, onPitchResolved = () => {}, onRename = () => {}, onResult = () => {}, getProfile = () => null,
+  } = options);
   const { maxSpectators = Infinity, maxSpectatorsPerRoom = Infinity } = options;
   spectatorLimits = { maxSpectators, maxSpectatorsPerRoom };
 }
@@ -41,8 +50,14 @@ function handleMessage(ws, msg) {
     }
     case 'player:set_name':
       // 只能在首頁改：名字在整場比賽中不變，列表上的房主名字也不會變
-      if (!getRoomByWs(ws) && !ws._watching) setIdentity(ws, msg.name);
+      if (!getRoomByWs(ws) && !ws._watching) rename(ws, msg.name);
       break;
+    case 'account:profile': {
+      // 只回給本人；訪客與不能登入的連線忽略
+      const profile = ws._accountId && getProfile(ws._accountId);
+      if (profile) sendTo(ws, 'account:profile', profile);
+      break;
+    }
     case 'room:create': {
       // 離開時會刪除的房間不佔名額；第一球前的 guest 離開，房間會留下
       const current = getRoomByWs(ws);
@@ -124,6 +139,13 @@ function handleMessage(ws, msg) {
   }
 }
 
+// 登入者的名字有變動才通知寫入帳號，寫入失敗不影響這條連線
+function rename(ws, name) {
+  const previous = ws._name ?? null;
+  setIdentity(ws, name);
+  if (ws._accountId && ws._name !== previous) onRename(ws._accountId, ws._name);
+}
+
 /** 離開原本的房間並加入另一個。呼叫前須先以 getJoinError 確認能加入 */
 function enterRoom(ws, roomId) {
   leaveRoom(ws);
@@ -142,8 +164,9 @@ function startWhenLoaded(room) {
   const isReady = Boolean(pitcher._isLoaded && batter._isLoaded);
   if (isReady) room.state = 'pitcher_turn';
   const names = getNames(room);
+  const verified = getVerified(room);
   for (const [ws, role] of [[pitcher, 'pitcher'], [batter, 'batter']]) {
-    const player = { role, seat: ws._seat, names };
+    const player = { role, seat: ws._seat, names, ...(verified && { verified }) };
     if (isReady) sendTo(ws, 'game:ready', player);
     else {
       const opponent = ws === pitcher ? batter : pitcher;
@@ -206,7 +229,11 @@ function handleInningOver(room) {
     // 遊戲結束
     room.state = 'game_over';
     const score = room.count.score;
-    broadcast(room, 'game:over', { winner: determineWinner(score), score });
+    const winner = determineWinner(score);
+    broadcast(room, 'game:over', { winner, score });
+    // 雙方都登入而且不是同一個帳號才記
+    const accounts = getAccounts(room);
+    if (accounts.host && accounts.guest && accounts.host !== accounts.guest) onResult({ accounts, score: { ...score }, winner });
   }
 }
 

@@ -77,6 +77,18 @@ describe('連線管理', () => {
     assert.equal(sockets.length, 6);
   });
 
+  it('第一則訊息交給 onOpen：帳號要在送出任何訊息之前套用', () => {
+    let first;
+    const socket = { readyState: 1, send: () => {}, close: () => {} };
+    const connection = createConnection({
+      createSocket: () => socket, onStatus: () => {}, onOpen: (msg) => { first = msg; }, onLost: () => {}, onMessage: () => {},
+    });
+    connection.connect();
+    socket.onmessage({ data: '{"type":"heartbeat","account":{"name":"阿德"}}' });
+    assert.deepEqual(first, { type: 'heartbeat', account: { name: '阿德' } });
+    connection.close();
+  });
+
   it('伺服器還沒啟動：不算中斷，之後連上時照常觸發 onOpen', () => {
     const { connection, sockets, count, open, drop } = setup();
     connection.connect();

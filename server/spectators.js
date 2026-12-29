@@ -4,17 +4,19 @@
 // 否則離線時會刪除房間，載入完成時也會影響開賽。
 const { nanoid } = require('nanoid');
 const { determineWinner } = require('./gameEngine');
-const { countSpectators, findRoomByWatchId, getNames, getRoomByWs, sendTo, sendToSpectators } = require('./room');
+const { countSpectators, findRoomByWatchId, getNames, getRoomByWs, getVerified, sendTo, sendToSpectators } = require('./room');
 
 const WATCH_ID_LENGTH = 12; // 要猜不到，所以比房間代碼長；只放在連結裡，不必手動輸入
 
 // 進場或狀態改變時的快照。不含這一球的球路：進行中的球不補播，從結果開始看
 function getSnapshot(room) {
   const { strikes, balls, outs, score } = room.count;
+  const verified = getVerified(room);
   return {
     state: room.state,
     half: room.half,
     names: getNames(room),
+    ...(verified && { verified }),
     count: { strikes, balls, outs },
     score,
     winner: room.state === 'game_over' ? determineWinner(score) : null,

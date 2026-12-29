@@ -2,52 +2,23 @@
 // 遊戲規則與轉接層由其他測試檢查，這裡只檢查網頁、轉送連線與不該公開的路徑。
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import net from 'node:net';
-import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const ROOT = fileURLToPath(new URL('..', import.meta.url));
-
-const getFreePort = () => new Promise((resolve) => {
-  const probe = net.createServer().listen(0, '127.0.0.1', () => {
-    const { port } = probe.address();
-    probe.close(() => resolve(port));
-  });
-});
+import { ROOT, startWrangler } from './helpers/wrangler.js';
 
 describe('Pages 網站', { timeout: 60000 }, () => {
-  let child;
+  let server;
   let port;
-  let state;
 
   before(async () => {
     // Pages 啟動時就讀取 _headers，所以要先建置
     execFileSync('npm', ['run', 'build'], { cwd: ROOT, stdio: 'pipe' });
-    port = await getFreePort();
-    state = mkdtempSync(join(tmpdir(), 'wrangler-state-'));
-    const args = ['pages', 'dev', '--cwd', 'pages', '-c', 'wrangler.jsonc', '-c', '../wrangler.jsonc', '--port', port, '--inspector-port', 0, '--persist-to', state];
-    child = spawn(join(ROOT, 'node_modules/.bin/wrangler'), args, { cwd: ROOT, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    let output = '';
-    await new Promise((resolve, reject) => {
-      const onData = (chunk) => {
-        output += chunk;
-        if (output.includes('Ready on')) resolve();
-      };
-      child.stdout.on('data', onData);
-      child.stderr.on('data', onData);
-      child.once('exit', () => reject(new Error(output)));
-    });
+    server = await startWrangler('pages');
+    port = server.port;
   });
 
-  after(async () => {
-    const exited = new Promise((resolve) => { child.once('exit', resolve); });
-    process.kill(-child.pid, 'SIGTERM'); // 連同 wrangler 開的子程序
-    await exited;
-    rmSync(state, { recursive: true, force: true });
-  });
+  after(() => server.stop());
 
   const get = (path) => fetch(`http://127.0.0.1:${port}${path}`);
 

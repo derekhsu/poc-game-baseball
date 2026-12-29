@@ -1,6 +1,9 @@
 // client/src/components/errorText.js
 // 錯誤代碼 → 大廳顯示的說明。代碼來自伺服器的 room:error，或關閉連線的原因（server/connections.js 的 CLOSE）。
 const ERROR_TEXT = {
+  login_failed: '登入沒有完成',
+  delete_failed: '刪除帳號沒有完成，請再試一次',
+  account_changed: '登入狀態已經改變，這次沒有刪除任何帳號。請確認右上角的帳號後再試',
   room_not_found: '找不到這個房間，請確認代碼，或請對方重新建立房間',
   room_full: '這個房間已經有兩個人，無法加入；想觀戰請向房主索取觀戰連結',
   public_room_gone: '這個房間已經有人加入、取消公開或關閉了，請選別的房間',

@@ -25,6 +25,11 @@ export function readNames(names) {
   return { host: read('host'), guest: read('guest') };
 }
 
+/** 伺服器訊息的 verified → { host, guest }。沒有人登入或舊版伺服器時沒有這個欄位 */
+export function readVerified(verified) {
+  return { host: verified?.host === true, guest: verified?.guest === true };
+}
+
 /**
  * @param {object} options
  * @param {() => Storage} options.getStorage 瀏覽器可能不給用（存取就丟例外），那就只在這一頁記得
@@ -34,6 +39,7 @@ export function readNames(names) {
 export function createNickname({ getStorage, getStore, send }) {
   let confirmed = null; // 使用者確定過的名字；輸入欄位（store 的 nickname）可能還打到一半
   let sent = null; // 這條連線上，伺服器知道的名字
+  let isAccountName = false; // confirmed 是不是登入時的名字
 
   const read = (key) => {
     try {
@@ -68,13 +74,36 @@ export function createNickname({ getStorage, getStore, send }) {
     commit() {
       confirmed = cleanName(getStore().nickname);
       getStore().setNickname(confirmed ?? '');
-      write(NAME_KEY, confirmed);
+      // 登入中的名字屬於帳號，不寫進瀏覽器：共用的電腦登出後不會留下別人的名字
+      if (getStore().account) {
+        getStore().setAccount({ ...getStore().account, name: confirmed }); // 右上角與個人頁面顯示的名字
+        isAccountName = true;
+      } else write(NAME_KEY, confirmed);
       sync();
     },
-    /** 每次連上時呼叫：名字記在伺服器的連線上 */
-    connected() {
+    /**
+     * 每次連上時呼叫：名字記在伺服器的連線上。
+     * @param {string | null} [accountName] 登入者帳號裡的暱稱，伺服器已經知道
+     * @param {boolean} [isNamed] 帳號取過或清空過暱稱：以帳號為準，沒有名字也一樣
+     */
+    connected(accountName = null, isNamed = Boolean(accountName)) {
+      const wasAccountName = isAccountName;
+      isAccountName = Boolean(getStore().account); // 呼叫前已經套用這次連線的帳號
+      // 登出、刪除帳號後按上一頁，或 cookie 過期：帳號的名字不可留著當訪客的
+      if (wasAccountName && !isAccountName) {
+        confirmed = cleanName(read(NAME_KEY));
+        getStore().setNickname(confirmed ?? '');
+      }
+      if (isNamed) {
+        confirmed = accountName;
+        sent = accountName;
+        getStore().setNickname(accountName ?? '');
+        return;
+      }
       sent = null;
       sync();
+      // 帳號還沒有暱稱時，剛送出的就是帳號的暱稱
+      if (getStore().account && confirmed) getStore().setAccount({ ...getStore().account, name: confirmed });
     },
     /** 從邀請連結進來時要不要先問名字 */
     shouldAsk: () => cleanName(read(NAME_KEY)) === null && read(ASKED_KEY) === null,

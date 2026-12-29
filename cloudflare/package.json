@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "node scripts/check-models.mjs",
+    "check": "node scripts/check-models.mjs && node scripts/check-config.mjs",
     "build": "npm run check && npm --prefix ../client run build",
     "dev": "wrangler dev --port 8293",
     "dev:pages": "npm run build && wrangler pages dev --cwd pages -c wrangler.jsonc -c ../wrangler.jsonc --port 8294 --inspector-port 9230",

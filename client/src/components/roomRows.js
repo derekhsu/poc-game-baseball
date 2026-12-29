@@ -6,12 +6,16 @@ import { TEAM_NAMES } from '../store/scoreSelectors.js';
 
 /**
  * 一列要顯示的文字。有人取名時多一行 title（房主，或比賽雙方分開放，才能各自截斷）；
- * 都沒有取名時只有原本的 detail。
+ * 都沒有取名時只有原本的 detail。勾勾（verified）只跟著暱稱，隊伍名稱沒有。
  */
-export function getRowLines({ name, names }, detail) {
-  if (name) return { title: [name], detail };
-  if (names?.host || names?.guest) return { title: [names.host ?? TEAM_NAMES.host, names.guest ?? TEAM_NAMES.guest], detail };
-  return { title: null, detail };
+export function getRowLines({ name, names, verified }, detail) {
+  if (name) return { title: [{ name, verified: verified === true }], detail };
+  if (!names?.host && !names?.guest) return { title: null, detail };
+  const title = ['host', 'guest'].map((seat) => ({
+    name: names[seat] ?? TEAM_NAMES[seat],
+    verified: Boolean(names[seat]) && verified?.[seat] === true,
+  }));
+  return { title, detail };
 }
 
 /** 伺服器的列表 → 各列，順序相同。每列的 id 是列表代碼或觀戰代碼 */

@@ -50,6 +50,28 @@ npm test         # 以同一個模擬環境執行自動測試
 
    金鑰只放在 Cloudflare，不要寫進任何檔案。
 
+## Google 登入（選用）
+
+登入只在 `wrangler.jsonc` 的 `AUTH_ORIGINS` 列出的網址提供（目前是正式網址），cookie 跟著網址走，`workers.dev` 與 `pages.dev` 只有訪客。下面三個值缺任何一個時不提供登入，遊戲照常運作。
+
+1. 在 Google Cloud Console 建立「網頁應用程式」的 OAuth 用戶端（使用者類型 External），授權的重新導向網址加入 `https://<你的網域>/auth/callback`；要在本機測再加 `http://localhost:8293/auth/callback` 與 `http://localhost:8294/auth/callback`。只用到 `openid`。
+2. 把 `wrangler.jsonc` 的 `AUTH_ORIGINS` 改成你的網址（逗號分隔，不含結尾斜線）。
+3. 設定三個機密，依提示貼上。不要寫進任何檔案：
+
+   ```bash
+   cd cloudflare
+   npx wrangler secret put GOOGLE_CLIENT_ID
+   npx wrangler secret put GOOGLE_CLIENT_SECRET
+   openssl rand -hex 32            # 產生 cookie 的簽章金鑰
+   npx wrangler secret put SESSION_KEY
+   ```
+
+4. 部署時 Worker 與 Pages 要一起更新（`npm run deploy` 與 `npm run deploy:pages`），`/auth/*` 由 `pages/functions/` 轉給 Worker。
+
+更換 `SESSION_KEY` 會讓所有人登出。
+
+本機測試把四個值（`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`、`SESSION_KEY`、`AUTH_ORIGINS=http://localhost:8293,http://localhost:8294`）寫在 `cloudflare/.dev.vars`（不進版控；不可用 `cloudflare/.env`）。自動測試與 `playtest/account.mjs` 用假的 Google 與自己的假設定，不會讀這個檔案。
+
 ## 使用自己的網域（選用）
 
 DNS 留在原本的網域商，只要能新增 CNAME 就可以，例如 `baseball.example.com`。Workers 的自訂網域要求整個網域的 DNS 移到 Cloudflare，但 **Pages 的子網域不用**，所以做法是：
@@ -133,7 +155,7 @@ curl -f -H "Authorization: Bearer $EXPORT_KEY" https://<你的網址>/swings -o 
 | `power` | 蓄力（0 到 1） |
 | `outcome`、`inPlay` | 結果，以及球有沒有飛出去 |
 
-沒揮棒時 `timingMs`、`errorX`、`errorY`、`power` 是 `null`。最多記 50,000 球，滿了就不再記錄，比賽不受影響。要繼續記錄，在 `wrangler.jsonc` 加上 `"vars": { "SWING_LOG_MAX_ROWS": "80000" }` 之類的設定再部署；**不要超過 90,000**，原因見下方的寫入額度。
+沒揮棒時 `timingMs`、`errorX`、`errorY`、`power` 是 `null`。最多記 50,000 球，滿了就不再記錄，比賽不受影響。要繼續記錄，在 `wrangler.jsonc` 既有的 `vars` 裡加上 `"SWING_LOG_MAX_ROWS": "60000"` 之類的項目再部署；**不要超過 70,000**：帳號功能每天最多另外寫 20,000 列，合計要低於下方的寫入額度。
 
 ## 用量與上限
 
@@ -143,7 +165,8 @@ curl -f -H "Authorization: Bearer $EXPORT_KEY" https://<你的網址>/swings -o 
 |---|---|
 | Durable Object 執行時間 13,000 GB-s | 整天都有人在線上約 11,060；沒有人連線時不計 |
 | 請求 100,000 次 | 每條連線 1 次，加上每 20 則訊息算 1 次。一個人整天掛在網站上約 430 次 |
-| SQLite 寫入 100,000 列 | 每一球 1 列。超過時整個物件當天無法啟動，所以紀錄筆數要設上限 |
+| SQLite 寫入 100,000 列 | 每一球 1 列；建立帳號 2 列、改暱稱 1 列、兩個登入者打完一場 4 列、刪除帳號最多 21 列。超過時整個物件當天無法啟動，所以紀錄筆數要設上限，帳號功能（含戰績）每天最多寫 20,000 列、每個帳號每天改名最多寫 30 次、帳號最多 5,000 個 |
+| SQLite 讀取 5,000,000 列 | 主要是個人頁面：滿 20 場讀一次最多 42 列，每個帳號每天最多讀 200 次（8,400 列）。超過時整個物件當天無法啟動 |
 
 額度以帳號計算，同一個帳號有其他 Workers 時會一起用。額度用完後網頁仍打得開，但連不上伺服器，大廳會說明可能是今天的使用量已達上限。
 
@@ -169,4 +192,4 @@ curl -f -H "Authorization: Bearer $EXPORT_KEY" https://<你的網址>/swings -o 
 cd cloudflare && npx wrangler delete
 ```
 
-這會刪除網站、所有房間與揮棒紀錄。有使用自己的網域時，先在網域商刪除 CNAME、在後台移除自訂網域，再執行 `npx wrangler pages project delete baseball-1v1-site`；要在刪除 Worker 之前做。
+這會刪除網站、所有房間、帳號資料與揮棒紀錄。有使用自己的網域時，先在網域商刪除 CNAME、在後台移除自訂網域，再執行 `npx wrangler pages project delete baseball-1v1-site`；要在刪除 Worker 之前做。

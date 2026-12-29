@@ -50,9 +50,9 @@ function createConnections({ config, onMessage, onLeave, abort = () => {}, log }
     closeSoon(ws, close);
   };
 
-  const beat = (ws) => {
+  const beat = (ws, extra) => {
     // 不用協定層的 ping：瀏覽器的程式看不到，用戶端無從發現自己斷網；也不是每個執行環境都能送
-    safeSend(ws, '{"type":"heartbeat"}');
+    safeSend(ws, JSON.stringify({ type: 'heartbeat', ...extra }));
   };
 
   const parse = (raw) => {
@@ -66,8 +66,11 @@ function createConnections({ config, onMessage, onLeave, abort = () => {}, log }
   };
 
   return {
-    /** 新的連線。人數已滿時告知原因後關閉 */
-    accept(ws) {
+    /**
+     * 新的連線。人數已滿時告知原因後關閉
+     * @param {object} [hello] 只附在第一則心跳的欄位
+     */
+    accept(ws, hello) {
       // 先接受再關閉：在握手時拒絕的話，瀏覽器拿不到原因
       if (active.size >= config.maxConnections) {
         log('連線數已達上限');
@@ -76,7 +79,7 @@ function createConnections({ config, onMessage, onLeave, abort = () => {}, log }
       }
       const takeToken = createRateLimit({ perSec: config.messagesPerSec, burst: config.messageBurst });
       active.set(ws, { missed: 0, takeToken });
-      beat(ws); // 第一則心跳代表「已接受」，用戶端收到才算連上
+      beat(ws, hello); // 第一則心跳代表「已接受」，用戶端收到才算連上
     },
 
     /** 收到一則訊息。用戶端每收到一次心跳就會回覆一則，所以有訊息就代表還連著 */

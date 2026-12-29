@@ -14,7 +14,7 @@ server/                 遊戲伺服器（CommonJS）；除了 index.js 與 swin
   gameServer.js         組成一個遊戲伺服器（連線、訊息、心跳、揮棒紀錄），不碰網路
   connections.js        每條連線的管理：心跳、人數與訊息頻率上限、壞掉的輸入、關閉的原因
   config.js             所有上限與間隔的預設值，可用環境變數覆寫
-  nickname.js           純函式：暱稱的整理（cleanName）；連線的名字只在這裡設定
+  nickname.js           純函式：暱稱的整理（cleanName）；連線的身分（帳號編號、名字、是否登入）只在這裡設定
   rateLimit.js、limitedLog.js  訊息頻率限制；限量的錯誤紀錄
   swingRecord.js        純函式：把一球整理成一筆匿名的揮棒紀錄
   swingLogFile.js       把揮棒紀錄附加到檔案（只有 Node.js 伺服器使用）
@@ -29,10 +29,13 @@ server/                 遊戲伺服器（CommonJS）；除了 index.js 與 swin
 cloudflare/             線上版的轉接層與部署設定（ESM），wrangler 只裝在這裡
   src/index.js          Worker 與 Durable Object：把 Cloudflare 的 WebSocket 接到 gameServer.js
   src/swingLogDb.js     揮棒紀錄寫進 SQLite 與匯出
+  src/auth.js           純函式：登入設定、簽章的 cookie、ID token 的檢查、刪除帳號用的代碼
+  src/authRoutes.js     /auth/login、/auth/callback、/auth/logout、/auth/delete
+  src/accountsDb.js     帳號與戰績的資料表、寫入上限
   wrangler.jsonc        Cloudflare 的設定
   pages/                自己的網域使用的 Pages 網站：同一份網頁，/ws 轉給上面的 Worker
-  scripts/              部署前檢查動畫檔
-  test/                 以本機模擬環境執行的端對端測試
+  scripts/              部署前檢查動畫檔與設定檔
+  test/                 單元測試與本機模擬環境的端對端測試；helpers/ 有 wrangler 啟動程式與假的 Google
 client/                 Vite + React 19（ESM）
   src/connection.js     與伺服器的連線：斷網偵測、中斷通知與自動重試（不碰 DOM 與 store）
   src/serverUrl.js      純函式：伺服器的 WebSocket 位址
@@ -42,6 +45,8 @@ client/                 Vite + React 19（ESM）
   src/titleNotice.js    房主的分頁在背景時有人加入，改分頁標題提醒
   src/nickname.js       暱稱的整理（伺服器的副本）、存在瀏覽器與送出的時機（不碰 DOM 與 WebSocket）
   src/greeting.js       每次連上時送出訊息的順序
+  src/account.js        純函式：第一則心跳的帳號、登入失敗的網址記號、登入連結
+  src/profile.js        個人頁面資料的送出、逾時與整理（不碰 DOM 與 WebSocket）
   src/rematch.js        打完後「再來一局」的送出、等回覆與停止等待（不碰 DOM 與 WebSocket）
   src/watching.js       觀戰端的流程：進場、快照、斷線後回來與結束（不碰 DOM 與 WebSocket）
   src/store/            zustand 全域狀態（useGameStore）
@@ -50,6 +55,9 @@ client/                 Vite + React 19（ESM）
                         公開房間：PublicControl（房主的開關）/ PublicRoomList（首頁的列表）
                         觀戰：SpectatingControl（房主的開關）/ SpectatorCount（玩家看到的人數）/ Watch / SpectatorBar
   src/components/Invite.jsx、NicknameField.jsx  邀請連結的暱稱小畫面；首頁與它共用的暱稱欄位
+  src/components/AccountCorner.jsx、ProfilePage.jsx、VerifiedBadge.jsx  右上角的登入按鈕、個人頁面、藍色勾勾
+  src/components/useClickGuard.js  畫面剛出現時，危險按鈕先不能按
+  src/components/profileText.js 純函式：勝率、日期、勝敗與對手的顯示文字
   src/components/playerNames.js 純函式：暱稱 → 「對手」與隊伍的稱呼
   src/components/watchText.js   純函式：觀戰頁面的狀態與結束原因 → 中文說明
   src/components/roomRows.js    純函式：公開房間列表的各列，游標在列表內時維持順序
@@ -77,6 +85,7 @@ client/                 Vite + React 19（ESM）
   src/scene/playerModel.js  假人依骨頭分區上色、背號、TEAMS 隊伍配色
   src/scene/playerGear.js   帽、頭盔、手套、球棒、手上的球與衣料外殼（three.js 幾何體，掛在骨頭上）
   public/_headers       Cloudflare 靜態檔的快取標頭
+  public/privacy.html   隱私權政策（靜態頁）
   public/models/        執行時載入的 Mixamo FBX 動畫（不進版控，取得方式見 README.md）
 assets/                 FBX 原始檔（public/models 的來源，未被程式引用，不進版控）
 playtest/               實機測試腳本（無頭 Chrome 加真實滑鼠事件，不需安裝套件），用法與量測限制見其中的 README.md
@@ -136,6 +145,8 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 | C→S | `ping` | —（一段時間沒收到心跳時詢問） |
 | C→S | `player:loaded` | —（模型載入完成，每次連上都要送） |
 | C→S | `player:set_name` | `name`（不在房間也沒在觀戰時才有效，沒有回覆） |
+| C→S | `account:profile` | —（要自己的個人頁面；訪客送出時忽略） |
+| S→C | `account:profile` | `since`, `wins`, `losses`, `draws`, `runsFor`, `runsAgainst`, `recent`（`[{ day, score, opponentScore, opponent }]`，已刪除的 `opponent` 為 `null`，沒取暱稱的另有 `unnamed: true`）；只回給本人 |
 | C→S | `room:create` | — |
 | C→S | `room:join` | `roomId` |
 | C→S | `room:set_spectating` | `enabled`（只有房主在 `waiting` 時有效） |
@@ -146,7 +157,7 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 | C→S | `pitch:throw` | `pitchType`, `targetX`, `targetY`, `speed` |
 | C→S | `swing:attempt` | `timing`, `directionX`, `directionY`, `power` |
 | C→S | `pitch:no_swing` | — |
-| S→C | `heartbeat` / `pong` | — |
+| S→C | `heartbeat` / `pong` | —。每條連線的**第一則**心跳在可以登入的網址多帶 `account`：登入者 `{ name, named, tag }`、訪客 `null`；不能登入時沒有這個欄位。`named` 表示帳號取過或清空過暱稱，`tag` 是刪除帳號時比對的代碼 |
 | S→C | `room:created` | `roomId`, `role`, `seat`（固定為 `host`） |
 | S→C | `room:error` | `error`（`room_not_found` / `room_full` / `room_limit` / `public_room_gone`） |
 | S→C | `room:loading` | `role`, `seat`, `opponentLoaded`, `names`（`{ host, guest }`，沒有暱稱為 `null`；雙方到齊但有人還沒載入完） |
@@ -167,6 +178,8 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 | S→C | `opponent:disconnected` | `finished`（打完後才離開時為 `true`，其餘沒有這個欄位） |
 
 觀戰者另外會收到 `hit:result`、`count:update`、`inning:switch` 與 `game:over`，內容與玩家相同；不會收到 `game:ready`、`room:loading` 與 `opponent:disconnected`。
+
+帶 `names` 的訊息（`room:loading`、`game:ready`、`spectate:state`、`room:list` 的比賽中各列）在至少一人登入時另有 `verified`（`{ host, guest }`）；`room:list` 等待中的房主登入時有 `verified: true`。缺少時都當作沒有登入。
 
 `score` 一律是以席位為鍵的 `{ host, guest }`，`winner` 是 `host`、`guest` 或 `draw`，都由伺服器決定。
 
@@ -219,7 +232,7 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 - **壞掉的輸入只關閉那條連線**：不合法的訊框、過大的訊息、不是 JSON 物件。新增連線事件時記得 `ws` 的 `error` 一定要監聽，否則整個程序會結束。錯誤紀錄有限量，不可寫入訊息內容或 IP。
 - **線上版只能有一個 Durable Object，也不可改用休眠版的 WebSocket**（`ctx.acceptWebSocket`），房間在記憶體裡，休眠後會消失。沒有人連線時要停掉心跳計時器，否則會一直佔用免費額度。更新版本會中斷進行中的比賽。
 - **線上可能有兩個網址，遊戲伺服器只有一個。** Pages 網站（`cloudflare/pages/`）只放網頁並轉送 `/ws`，Worker 新增要給網頁使用的路徑時，`pages/functions/` 也要加；`/swings` 不可轉送。Pages 專案不可與 Worker 同名，否則本機模擬時網站會沒有回應。兩邊要一起部署。
-- **揮棒紀錄是匿名的**：不可加入 IP、User-Agent、房間代碼。Cloudflare 免費方案每天只能寫 100,000 列，超過會讓整個伺服器當天無法啟動，所以 `SWING_LOG_MAX_ROWS` 是總筆數上限，不可調到接近這個數字。Node.js 伺服器要設定 `SWING_LOG_FILE` 才會寫檔。
+- **揮棒紀錄是匿名的**（與帳號資料分開存放）：不可加入 IP、User-Agent、房間代碼。Cloudflare 免費方案每天只能寫 100,000 列，超過會讓整個伺服器當天無法啟動，所以 `SWING_LOG_MAX_ROWS` 是總筆數上限，不可調到接近這個數字。Node.js 伺服器要設定 `SWING_LOG_FILE` 才會寫檔。
 - **自己的連線中斷時回到大廳並顯示提示**（store 的 `connectionLost`），等待對手與比賽中都一樣；結束畫面保留結果，但最後一球的大字停留中斷線會直接回大廳。只有連上後意外中斷才算，連不上、主動關閉與舊連線遲到的事件都不算。大廳依 `connectionStatus` 停用按鈕，自動重試間隔在 `connection.js` 的 `RETRY_DELAYS_MS`；伺服器滿員時改為一分鐘（`FULL_RETRY_MS`），每次重試都會用掉免費額度，不可縮短。`send` 在沒連上時會直接丟掉訊息，新增操作時要確定斷線後不會停在等待畫面。
 - **觀戰者不是玩家。** 伺服器只記在 `room.spectators` 與連線的 `_watching`，不可設定 `_roomId`、`_role`、`_seat`，否則離線時會刪除房間。用戶端的 `role`、`seat`、`roomId` 一律是 `null`；場上的席位由局數推算（`getPitcherSeat`），換局用 `getNextRole`，不可寫成「不是投手就變成投手」。觀戰代碼與房間代碼不同，只給房主，以及同時公開時的首頁列表；觀戰者不可收到房間代碼。
 - **送訊息一律經過 `safeSend`。** 直接呼叫 `ws.send` 丟出的例外會被算在「正在處理的那則訊息」上，踢掉無辜的玩家。`broadcast` 永遠先送玩家，再送觀戰者。
@@ -235,10 +248,20 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 - **回到等待時訊息順序不可顛倒**：先 `room:waiting`，再 `room:public` 與 `room:spectating`，因為用戶端收到前者時會 `resetMatch`。公開的房間換一組 `listId`，等待時間重新起算（`publicRooms.js` 的 `relist`）。`room:create` 的房間上限只在離開真的會刪房時才扣掉原本那一間。
 - **暱稱記在連線上**（`ws._name`，由 `server/nickname.js` 的 `setIdentity` 設定），不複製到房間、不寫進揮棒紀錄與任何紀錄檔。只有不在房間也沒觀戰的連線能改，所以整場不變；訊息裡的 `names` 由 `room.js` 的 `getNames` 依席位即時取得。
 - **每次重新連線都要再送暱稱**，而且要在加入房間與觀戰之前（`greeting.js`）。建立或加入房間前由 `requestRoom` 先確定欄位裡的字。打字時不整理、不送出，否則會打斷組字。
+- **身分在建立 WebSocket 時決定。** Worker 先移除外來的 `X-BB-*` 內部標頭，驗過 cookie 才加上帳號編號；Durable Object 查得到帳號才算登入。`server/` 只認得帳號編號與暱稱（`gameServer.accept(ws, account)`，`undefined` 不能登入、`null` 訪客），不可出現 Google、cookie 或資料庫。帳號編號、`sub`、授權碼與 cookie 不可進任何訊息、紀錄與錯誤文字。
+- **刪除帳號要比對畫面上的帳號。** 表單帶心跳給的 `tag`（`auth.js` 的 `accountTag`，只有 MAC、讀不出帳號編號），`/auth/delete` 與 cookie 的帳號相符才刪；沒登入、缺代碼或不符一律不刪也不動 cookie。舊分頁可能還顯示著另一個帳號。`server/` 只原樣轉送 `tag`。
+- **帳號的暱稱分「沒取過」與「清空過」**：資料庫的 `name` 是 NULL 或空字串，空字串只在 `accountsDb.js` 裡，對外都是 `null`。`named` 為真時用戶端以帳號為準（包含空的），否則才沿用瀏覽器裡的名字。
+- **危險按鈕剛出現時不能按**（`useClickGuard.js`）：個人頁面的「登出」與準備畫面的「離開房間」和前一個畫面的按鈕位置重疊。
+- **帳號要在第一則心跳帶到，用戶端先套用再 `greet`**，否則瀏覽器裡的舊暱稱會蓋掉帳號的。不可另外用一則訊息在心跳之前送。
+- **登入只在 `AUTH_ORIGINS` 的網址提供**，`redirect_uri` 取自清單，不可由 `Host` 組成。`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`、`SESSION_KEY`、`AUTH_ORIGINS` 缺任何一個就不提供。`/ws` 在有登入設定時拒絕外站的 `Origin`；沒帶 `Origin` 的（非瀏覽器）照常連線但不讀 cookie。新增 `/auth/*` 以外給網頁用的路徑時，`pages/functions/` 也要加。
+- **`cloudflare/.dev.vars` 是真的密鑰**，不可讀出或複製。`pages dev` 不理會 `--env-file`，所以自動測試與 `playtest/account.mjs` 用 `cloudflare/test/helpers/wrangler.js`：把設定檔複製到暫存資料夾，旁邊放假的 `.dev.vars`。沒有登入後門；假的 Google 靠 `GOOGLE_AUTH_URL`、`GOOGLE_TOKEN_URL`，只在 `AUTH_ORIGINS` 全是 `localhost` 時有效。
+- **帳號功能每天最多寫 20,000 列、每個帳號每天改名最多寫 30 次、個人頁面最多讀 200 次、帳號最多 5,000 個**（`accountsDb.js`），資料庫失敗只記錄，不影響比賽。
+- **戰績在 `handleInningOver` 判定 `game_over` 時記一次**：兩席都登入而且不是同一個帳號。`server/` 只交出帳號編號、比分與勝負；兩邊在同一個交易內寫入，任一個帳號不在就整場不記。`results` 以場次除以 20 的餘數循環覆寫，順序由總場次推算。不存 `matchId` 與精確時間，否則會和揮棒紀錄對得起來。
+- **登入中的暱稱不寫進瀏覽器**（`nickname.js` 的 `commit`），共用的電腦登出後回到原本的；連上時發現不再是登入者（登出後按上一頁、cookie 過期）也要換回瀏覽器裡的。
 - **`cleanName` 在 `server/nickname.js` 與 `client/src/nickname.js` 各有一份**（測試比對），以伺服器的結果為準。不合法只當成沒有暱稱，不可關閉連線。不可用 `\p{C}`。
-- **暱稱是別人輸入的文字**，只能以文字顯示，不可放進 HTML、網址或紀錄檔。顯示的地方要給固定寬度或可收縮並以「…」截斷（記分板、房間列表、結束畫面）。沒有暱稱時維持原本的文字（「對手」「紅隊」「藍隊」）；舊版伺服器沒有 `names`，用 `readNames` 補成 `null`。觀戰一律帶隊伍名稱，兩人同名才分得出來。
+- **暱稱是別人輸入的文字**，只能以文字顯示，不可放進 HTML、網址或紀錄檔。登入者的帳號暱稱存在資料庫，是唯一的例外。顯示的地方要給固定寬度或可收縮並以「…」截斷（記分板、房間列表、結束畫面）。沒有暱稱時維持原本的文字（「對手」「紅隊」「藍隊」）；舊版伺服器沒有 `names`，用 `readNames` 補成 `null`。觀戰一律帶隊伍名稱，兩人同名才分得出來。
 - **公開房間列表的比對 key 含比賽中兩人的暱稱**：第一球前對手換人時，`watchId` 與人數可能都和上次相同。
-- **邀請小畫面**（`inviteRoomId`）只在沒有暱稱而且沒問過時出現，按「加入比賽」才算問過。`endRoomRequest` 與 `resetMatch` 會清掉它；斷線與從上一頁快取還原要回到首頁並顯示說明。它的「加入比賽」與準備畫面（`Loading.jsx`）的「離開房間」位置重疊，所以後者進場 1 秒內不能按，否則連點兩下會離開剛進去的房間。
+- **邀請小畫面**（`inviteRoomId`）只在沒有暱稱而且沒問過時出現，按「加入比賽」才算問過。`endRoomRequest` 與 `resetMatch` 會清掉它；斷線要回到首頁並顯示說明；從上一頁快取還原時，代碼還沒送出就保留邀請（例如在 Google 的頁面按上一頁）。它的「加入比賽」與準備畫面（`Loading.jsx`）的「離開房間」位置重疊，所以後者進場 1 秒內不能按，否則連點兩下會離開剛進去的房間。
 - **再來一局在同一個房間進行**（QA S2-6 的修正）：兩人都送 `room:rematch` 才開始，房主一律先投（`getPitcherSeat` 依賴這一點），每一場換新的 `matchId`。用戶端送出後 5 秒沒有回覆就停止等待（`rematch.js`，舊版伺服器不認得這則訊息）。打完後對手離開時**不可** `cancelResultHold`，最後一球停留中排隊的 `game:over` 要照常播完。
 - **已知限制：部署前就開著的舊網頁當房主時，不認得 `room:waiting`**，加入的人在第一球前離開後會停在比賽畫面，重新整理可回首頁（只在部署後的短時間內發生，不為此保留舊路徑）。
 - **新的一場從 `resetMatch` 開始。** 斷線或打完後可以不重新整理就再開一場，所以收到 `game:ready` 時由 store 的 `resetMatch` 清掉上一場的狀態；store 新增與單場比賽有關的欄位時，要一併加進 `resetMatch`（QA S1-4，已修復）。
@@ -252,4 +275,4 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 - 專案 agent 可以由主對話指派，也可以自己開一個分頁：`claude --agent playtester --effort medium`（`game-dev` 相同）。開成分頁時要加 `--effort`，個人設定中該模型的 effort 會蓋過 agent 檔案裡的值。
 - 以 Conductor track 進行的工作依 `conductor/workflow.md` 執行（先寫測試、逐項任務 commit）；變更技術棧前先更新 `conductor/tech-stack.md`。
 - commit 標題用 Conventional Commits 的英文 type，說明用繁體中文，例如 `fix(client): 判定結束後重設投球面板`。
-- 範圍以 `docs/pm/2025-08-19-prd.md` 第 3 節為準：強制登入、自動配對、AI 對手、行動裝置最佳化都不做。觀戰是後來加入的；公開房間列表與玩家身分（暱稱、選用的登入、戰績與排行榜、打擊分析）同意在 MVP 之後分階段加入。玩家身分的規格在 `docs/plans/2026-12-28-player-identity-design.md`，目前只做了暱稱。
+- 範圍以 `docs/pm/2025-08-19-prd.md` 第 3 節為準：強制登入、自動配對、AI 對手、行動裝置最佳化都不做。觀戰是後來加入的；公開房間列表與玩家身分（暱稱、選用的登入、戰績與排行榜、打擊分析）同意在 MVP 之後分階段加入。玩家身分的規格在 `docs/plans/2026-12-28-player-identity-design.md` 與 `2026-12-29-google-login-design.md`，目前做到暱稱、Google 登入與戰績，排行榜與打擊分析還沒做。

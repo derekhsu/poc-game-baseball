@@ -190,8 +190,8 @@ describe('公開房間的各列', () => {
   });
 
   it('有名字時加一行：房主；比賽中兩個名字分開，才能各自截斷', () => {
-    assert.deepEqual(getRowLines({ listId: 'a', name: '阿明' }, waited), { title: ['阿明'], detail: waited });
-    assert.deepEqual(getRowLines({ watchId: 'w', names: { host: '阿明', guest: null } }, '比賽中，0 人觀看'), { title: ['阿明', '藍隊'], detail: '比賽中，0 人觀看' });
+    assert.deepEqual(getRowLines({ listId: 'a', name: '阿明' }, waited), { title: [{ name: '阿明', verified: false }], detail: waited });
+    assert.deepEqual(getRowLines({ watchId: 'w', names: { host: '阿明', guest: null } }, '比賽中，0 人觀看'), { title: [{ name: '阿明', verified: false }, { name: '藍隊', verified: false }], detail: '比賽中，0 人觀看' });
   });
 
   it('維持順序時，已經不在的列仍留著名字', () => {

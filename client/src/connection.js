@@ -25,7 +25,8 @@ const OPEN = 1; // WebSocket.OPEN
  * @param {(status: 'connecting' | 'open' | 'offline', reason?: string) => void} options.onStatus 狀態更新；
  *   自動重試時維持 offline，畫面才不會閃爍。reason 是伺服器主動關閉的原因，
  *   連續多次都連不上時是 'unreachable'，其餘為空字串
- * @param {() => void} options.onOpen 每次連上時呼叫；收到伺服器的第一則訊息才算連上，因為人數已滿時會先接受再關閉
+ * @param {(first: object) => void} options.onOpen 每次連上時呼叫，傳入第一則訊息（帶有登入的帳號）；
+ *   收到伺服器的第一則訊息才算連上，因為人數已滿時會先接受再關閉
  * @param {(reason: string) => void} options.onLost 連上之後意外中斷，每次中斷只呼叫一次；連不上與主動關閉都不算
  * @param {(msg: object) => void} options.onMessage 收到一則訊息
  */
@@ -53,13 +54,13 @@ export function createConnection({ createSocket, onStatus, onOpen, onLost, onMes
     socket.onmessage = (event) => {
       if (current !== socket) return;
       silentTicks = 0;
+      const msg = JSON.parse(event.data);
       if (!opened) {
         opened = true;
         failures = 0;
         onStatus('open');
-        onOpen();
+        onOpen(msg);
       }
-      const msg = JSON.parse(event.data);
       // 收到心跳就回覆，伺服器才知道這一端還在
       if (msg.type === 'heartbeat') socket.send('{"type":"heartbeat"}');
       else if (msg.type !== 'pong') onMessage(msg);

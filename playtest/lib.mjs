@@ -190,9 +190,34 @@ export async function launch({ port, out, W, H, background = false }) {
   };
 }
 
-/** 開一個分頁。before 在載入網頁之前執行，可用來攔截請求。 */
-async function openPage(http, out, name, { url, W, H, focus = true, before }) {
-  const target = await (await fetch(`${http}/json/new?about:blank`, { method: 'PUT' })).json();
+/** 在獨立的 browser context 開分頁：cookie 不和其他分頁共用，測試兩個登入的人時需要 */
+async function createIsolatedTarget(http) {
+  const { webSocketDebuggerUrl } = await (await fetch(`${http}/json/version`)).json();
+  const socket = new WebSocket(webSocketDebuggerUrl);
+  await new Promise((done) => socket.addEventListener('open', done));
+  let id = 0;
+  const call = (method, params) =>
+    new Promise((done) => {
+      const callId = (id += 1);
+      socket.addEventListener('message', function listen(event) {
+        const message = JSON.parse(event.data);
+        if (message.id !== callId) return;
+        socket.removeEventListener('message', listen);
+        done(message.result);
+      });
+      socket.send(JSON.stringify({ id: callId, method, params }));
+    });
+  const { browserContextId } = await call('Target.createBrowserContext');
+  const { targetId } = await call('Target.createTarget', { url: 'about:blank', browserContextId, newWindow: true });
+  // 這條連線要留著：關掉它，獨立的 context 會跟著消失。Chrome 結束時自然斷線
+  return { id: targetId, webSocketDebuggerUrl: `${http.replace('http', 'ws')}/devtools/page/${targetId}` };
+}
+
+/** 開一個分頁。before 在載入網頁之前執行，可用來攔截請求；isolated 為 true 時不共用 cookie。 */
+async function openPage(http, out, name, { url, W, H, focus = true, before, isolated = false }) {
+  const target = isolated
+    ? await createIsolatedTarget(http)
+    : await (await fetch(`${http}/json/new?about:blank`, { method: 'PUT' })).json();
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((done) => socket.addEventListener('open', done));
 

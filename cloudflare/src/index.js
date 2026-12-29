@@ -4,10 +4,18 @@ import { DurableObject } from 'cloudflare:workers';
 import { readConfig } from '../../server/config.js';
 import { createGameServer } from '../../server/gameServer.js';
 import { createLimitedLog } from '../../server/limitedLog.js';
+import { createAccountsDb } from './accountsDb.js';
+import { accountTag, readAuthConfig } from './auth.js';
+import { handleAuth, readSession } from './authRoutes.js';
 import { createSwingLogDb } from './swingLogDb.js';
 
 const SOCKET_PATH = '/ws';
 const EXPORT_PATH = '/swings';
+const AUTH_PATH = '/auth/';
+// Worker 傳給 Durable Object 的內部標頭。外來請求帶的一律先移除，否則可以冒充任何人
+const LOGIN_HEADER = 'X-BB-Login'; // 這個網址可以登入
+const ACCOUNT_HEADER = 'X-BB-Account'; // 驗過 cookie 的帳號編號
+const TAG_HEADER = 'X-BB-Account-Tag'; // 刪除帳號時比對用的代碼，見 auth.js
 // 房間在記憶體裡，所有玩家必須連到同一個物件，名稱不可改成依房間或玩家而不同。
 // 只用一個也才不會超過免費額度：整天不停約 11,000 GB-s，每天的額度是 13,000 GB-s
 const GAME_NAME = 'main';
@@ -19,7 +27,32 @@ export class GameObject extends DurableObject {
     const config = readConfig(env);
     const log = createLimitedLog();
     this.swingLog = createSwingLogDb({ sql: ctx.storage.sql, maxRows: config.swingLogMaxRows, log });
-    this.game = createGameServer({ config, onSwing: this.swingLog.write, log });
+    this.accounts = createAccountsDb({ sql: ctx.storage.sql, transaction: (run) => ctx.storage.transactionSync(run), log });
+    this.game = createGameServer({
+      config,
+      onSwing: this.swingLog.write,
+      onRename: this.accounts.rename,
+      onResult: this.accounts.record,
+      getProfile: this.accounts.profile,
+      log,
+    });
+  }
+
+  // 以下兩個方法只有這個 Worker 呼叫得到
+  signIn(sub) {
+    return this.accounts.signIn(sub);
+  }
+
+  deleteAccount(id) {
+    return this.accounts.remove(id);
+  }
+
+  /** 帳號查不到（已刪除）就是訪客；undefined 代表這個網址不能登入 */
+  accountOf(request) {
+    if (!request.headers.has(LOGIN_HEADER)) return undefined;
+    const id = request.headers.get(ACCOUNT_HEADER);
+    const account = id ? this.accounts.find(id) : null;
+    return account && { ...account, tag: request.headers.get(TAG_HEADER) };
   }
 
   async fetch(request) {
@@ -38,7 +71,7 @@ export class GameObject extends DurableObject {
       server.close(); // 回覆關閉訊號；已經關閉時沒有作用
     });
     server.addEventListener('error', (event) => this.game.fail(server, event.error));
-    this.game.accept(server);
+    this.game.accept(server, this.accountOf(request));
     return new Response(null, { status: 101, webSocket: client });
   }
 }
@@ -53,6 +86,32 @@ async function isSameKey(given, expected) {
 
 const sendText = (status, text) => new Response(text, { status, headers: { 'Cache-Control': 'no-store' } });
 
+/**
+ * 連線的身分在這裡決定。回傳要交給 Durable Object 的請求；別的網站發起的連線回傳 null。
+ * 沒有 Origin 的不是瀏覽器，照常連線但不讀 cookie。沒有登入設定時不檢查來源。
+ */
+async function identify(request, auth) {
+  const headers = new Headers(request.headers);
+  headers.delete(LOGIN_HEADER);
+  headers.delete(ACCOUNT_HEADER);
+  headers.delete(TAG_HEADER);
+  if (auth) {
+    const origin = headers.get('Origin');
+    const { origin: self } = new URL(request.url);
+    const isListed = auth.origins.includes(origin);
+    if (origin !== null && origin !== self && !isListed) return null;
+    if (auth.origins.includes(self)) {
+      headers.set(LOGIN_HEADER, '1');
+      const id = isListed ? await readSession(request, auth) : null;
+      if (id) {
+        headers.set(ACCOUNT_HEADER, id);
+        headers.set(TAG_HEADER, await accountTag(auth.sessionKey, id));
+      }
+    }
+  }
+  return new Request(request, { headers });
+}
+
 export default {
   // 網頁與動畫檔由 Cloudflare 直接送出，只有找不到對應檔案的請求才會到這裡
   async fetch(request, env) {
@@ -61,7 +120,15 @@ export default {
 
     if (pathname === SOCKET_PATH) {
       if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return sendText(426, '這個網址只接受 WebSocket');
-      return game.fetch(request);
+      const identified = await identify(request, readAuthConfig(env));
+      return identified ? game.fetch(identified) : sendText(403, '來源不符');
+    }
+
+    if (pathname.startsWith(AUTH_PATH)) {
+      return handleAuth(request, readAuthConfig(env), {
+        signIn: (sub) => game.signIn(sub),
+        deleteAccount: async (id) => game.deleteAccount(id),
+      });
     }
 
     if (pathname === EXPORT_PATH && request.method === 'GET' && env.EXPORT_KEY) {

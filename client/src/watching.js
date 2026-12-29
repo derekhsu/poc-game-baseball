@@ -2,7 +2,7 @@
 // 觀戰端的流程：進場、快照、斷線後回來與結束。比賽中的訊息與玩家相同，由 socket.js 處理。
 // 不碰 DOM 與 WebSocket，可用 node:test 測試；由 socket.js 使用。
 import { isWatchOver } from './components/watchText.js';
-import { readNames } from './nickname.js';
+import { readNames, readVerified } from './nickname.js';
 
 /** 送出後這麼久沒有回應就停止等待（毫秒），例如伺服器還是舊版 */
 export const REPLY_TIMEOUT_MS = 5000;
@@ -66,14 +66,14 @@ export function createWatching({ watchId, getStore, send, closeConnection, cance
     replyTimer = setTimeout(() => stop('no_response'), REPLY_TIMEOUT_MS);
   };
 
-  const applySnapshot = ({ state, half, count, score, winner, names }) => {
+  const applySnapshot = ({ state, half, count, score, winner, names, verified }) => {
     const store = getStore();
     if (state === 'waiting' || state === 'loading') {
       show(state);
       return;
     }
     show('playing');
-    store.setNames(readNames(names));
+    store.setNames(readNames(names), readVerified(verified));
     store.setInningHalf(half);
     store.setCount(count);
     store.setScore(score);

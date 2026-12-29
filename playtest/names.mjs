@@ -191,7 +191,8 @@ await K.run(async () => {
   await back.ev('history.back()');
   await sleep(1500);
   const restored = await back.ev('window.__marker === 1');
-  if (restored) check((await back.text()).includes('連線已中斷') && !(await back.exists('invite')), '從上一頁快取還原：回到首頁並看到說明');
+  // 代碼還沒送出，邀請要留著（例如在 Google 的登入頁按了上一頁）
+  if (restored) check(!(await back.text()).includes('連線已中斷') && (await back.exists('invite')), '從上一頁快取還原：邀請還在');
   else console.log('  略過  這次沒有用到上一頁快取（重新載入）');
 
   for (const page of [host, guest, watcher, lobby]) {

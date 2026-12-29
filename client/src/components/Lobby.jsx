@@ -4,7 +4,9 @@ import { connect, requestRoom } from '../socket';
 import { useGameStore } from '../store/useGameStore';
 import { loadPlayerModels } from '../scene/playerAssets';
 import { getErrorText } from './errorText';
+import AccountCorner from './AccountCorner';
 import ConnectionStatus from './ConnectionStatus';
+import ProfilePage from './ProfilePage';
 import Invite from './Invite';
 import NicknameField from './NicknameField';
 import ModelLoadStatus from './ModelLoadStatus';
@@ -13,7 +15,7 @@ import PublicRoomList from './PublicRoomList';
 import SpectatingControl from './SpectatingControl';
 
 export default function Lobby() {
-  const { roomId, gamePhase, connectionStatus, connectionLost, lobbyError, isRequestingRoom, opponentLeft, inviteRoomId } = useGameStore();
+  const { roomId, gamePhase, connectionStatus, connectionLost, lobbyError, isRequestingRoom, opponentLeft, inviteRoomId, account, isProfileOpen } = useGameStore();
   const [joinId, setJoinId] = useState('');
   const [isCopied, setIsCopied] = useState(false);
   const shareUrl = roomId ? `${window.location.origin}?room=${roomId}` : '';
@@ -62,9 +64,13 @@ export default function Lobby() {
     );
   }
 
+  if (account && isProfileOpen) return <ProfilePage />;
+
   return (
     <div style={styles.container}>
+      <AccountCorner />
       <h1 style={styles.title}>⚾ Baseball 1v1</h1>
+      <p style={styles.subtitle}>兩個人輪流投球與打擊的線上棒球</p>
       <div style={styles.notices}>
         {connectionLost && <p role="alert" style={styles.lost}>與伺服器的連線已中斷，已回到大廳</p>}
         {lobbyError && <p role="alert" style={styles.lost}>{getErrorText(lobbyError)}</p>}
@@ -87,7 +93,9 @@ export default function Lobby() {
         <PublicRoomList />
       </div>
       <ModelLoadStatus />
-      <p style={styles.privacy}>測試期間會匿名記錄揮棒數據，用來調整難度；不記錄能識別你的資料。</p>
+      <p style={styles.privacy}>
+        測試期間會匿名記錄揮棒數據，用來調整難度。<a href="/privacy.html" target="_blank" rel="noopener" style={{ color: 'inherit' }}>隱私權政策</a>
+      </p>
     </div>
   );
 }
@@ -96,10 +104,11 @@ const getBtnStyle = (enabled) => (enabled ? styles.btn : { ...styles.btn, opacit
 
 const styles = {
   // safe：放不下時由上往下排並可以捲動，不會把標題與按鈕擠出畫面
-  container: { display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'safe center', height: '100vh', overflowY: 'auto', gap: 14, fontFamily: 'sans-serif', background: '#1a1a2e', color: '#fff' },
+  container: { position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'safe center', height: '100vh', overflowY: 'auto', gap: 14, fontFamily: 'sans-serif', background: '#1a1a2e', color: '#fff' },
   columns: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 14 },
   actions: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 },
   title: { fontSize: 36, marginBottom: 8 },
+  subtitle: { fontSize: 14, color: '#aaa', marginTop: -8, flexShrink: 0 },
   btn: { padding: '12px 28px', fontSize: 16, cursor: 'pointer', borderRadius: 8, border: 'none', background: '#e94560', color: '#fff', fontWeight: 'bold', minWidth: 220 },
   input: { padding: '10px 16px', fontSize: 20, borderRadius: 8, border: '2px solid #e94560', background: '#16213e', color: '#fff', textTransform: 'uppercase', textAlign: 'center', letterSpacing: 6, width: 220 },
   url: { background: '#16213e', padding: '8px 12px', borderRadius: 6, fontSize: 12, wordBreak: 'break-all', maxWidth: 360 },

@@ -21,6 +21,7 @@ cd cloudflare && npm run dev     # http://localhost:8293，最接近線上版，
 | `node playtest/layout.mjs --size 1024x600` | 面板、大字、人數、記分板與好球框有沒有互相遮住（`--names` 用最長的暱稱） | 約 40 秒 |
 | `node playtest/rooms.mjs` | 首頁的公開房間、更新時不會按到別間、房主在背景時的標題提醒；`--part basic`、`update`、`title` 可分開跑。測試對象不可有其他公開房間 | 約 1 分半 |
 | `node playtest/rematch.mjs` | 第一球前對手離開時房主回到等待、再來一局、打完後對手離開；`--part keep`、`ends` 可分開跑，`--proxy` 指定代理連接埠（預設 8297）。測試對象不可有其他公開房間 | 約 1 分 40 秒 |
+| `node playtest/account.mjs` | 登入、暱稱、勾勾、邀請、登出、刪除帳號、戰績與個人頁面（含讀取中、讀不到、20 場捲動）、右上角按鈕的版面、舊分頁刪除、連點、清空暱稱，Worker 與 Pages 各一次。用假的 Google，自己啟動 wrangler，不需要先跑 `npm run dev`（`--mode dev` 只跑一種） | 兩種模式跑全部四段超過單一指令 10 分鐘的限制，放背景執行，或用 `--mode`、`--part`（full、stale、double、cleared）分開跑 |
 | `node playtest/disconnect.mjs` | 對手關分頁、頁面凍結、斷網時，多久知道 | 約 1 分 15 秒 |
 | `node playtest/protocol.mjs --part flow` | 不開網頁，直接送訊息：觀戰進場時機、偽造的訊息 | 約 10 秒 |
 | `node playtest/protocol.mjs --part ends` | 觀戰結束的原因、心跳逾時 | 約 40 秒 |
@@ -57,7 +58,7 @@ await K.run(async () => {
 }, browser.close);
 ```
 
-每個分頁的 `localStorage` 改用自己的 `sessionStorage`，所以新分頁等於沒玩過的瀏覽器，開邀請連結會先看到暱稱小畫面（`K.joinRoom` 會處理，`{ name }` 可指定暱稱）。
+要測兩個登入的人時用 `browser.open(名稱, { isolated: true })`，cookie 才不會互蓋。每個分頁的 `localStorage` 改用自己的 `sessionStorage`，所以新分頁等於沒玩過的瀏覽器，開邀請連結會先看到暱稱小畫面（`K.joinRoom` 會處理，`{ name }` 可指定暱稱）。
 
 常用的查詢：
 

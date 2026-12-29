@@ -2,56 +2,24 @@
 // 規則與房間的細節由 server/test 檢查，這裡只檢查轉接層、上限、心跳與揮棒紀錄。
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
 import net from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { startWrangler } from './helpers/wrangler.js';
 
-const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const KEY = 'local-test-key';
 const VARS = { EXPORT_KEY: KEY, HEARTBEAT_MS: 300, MAX_CONNECTIONS: 6, MAX_ROOMS: 2, MESSAGE_BURST: 30, ROOM_LIST_PUSH_MS: 100, SWING_LOG_MAX_ROWS: 3 };
 const PITCH = { pitchType: 'fastball', targetX: 0, targetY: 0, speed: 0.5 };
 
-const getFreePort = () => new Promise((resolve) => {
-  const probe = net.createServer().listen(0, '127.0.0.1', () => {
-    const { port } = probe.address();
-    probe.close(() => resolve(port));
-  });
-});
-
 describe('Cloudflare 本機模擬', { timeout: 60000 }, () => {
-  let child;
+  let server;
   let port;
-  let state;
   let open = [];
 
   before(async () => {
-    port = await getFreePort();
-    state = mkdtempSync(join(tmpdir(), 'wrangler-state-'));
-    const vars = Object.entries(VARS).flatMap(([name, value]) => ['--var', `${name}:${value}`]);
-    child = spawn(join(ROOT, 'node_modules/.bin/wrangler'), ['dev', '--port', port, '--inspector-port', 0, '--persist-to', state, ...vars], {
-      cwd: ROOT, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    let output = '';
-    await new Promise((resolve, reject) => {
-      const onData = (chunk) => {
-        output += chunk;
-        if (output.includes('Ready on')) resolve();
-      };
-      child.stdout.on('data', onData);
-      child.stderr.on('data', onData);
-      child.once('exit', () => reject(new Error(output)));
-    });
+    server = await startWrangler('dev', { env: VARS });
+    port = server.port;
   });
 
-  after(async () => {
-    const exited = new Promise((resolve) => { child.once('exit', resolve); });
-    process.kill(-child.pid, 'SIGTERM'); // 連同 wrangler 開的子程序
-    await exited;
-    rmSync(state, { recursive: true, force: true });
-  });
+  after(() => server.stop());
 
   // 收到第一則心跳才算連上；replies 為 false 時不回覆心跳，等同斷網
   const connect = ({ replies = true } = {}) => new Promise((resolve, reject) => {
@@ -301,6 +269,19 @@ describe('Cloudflare 本機模擬', { timeout: 60000 }, () => {
     for (let i = 0; i < 100; i += 1) clients[5].send('ping');
     assert.deepEqual(await clients[5].closed, { code: 4002, reason: 'too_many_messages' });
     await closeAll();
+  });
+
+  it('沒有登入的機密時不提供登入：心跳沒有 account、/auth 是 404、不檢查來源', async () => {
+    assert.equal((await fetch(`http://127.0.0.1:${port}/auth/login`, { redirect: 'manual' })).status, 404);
+    for (const headers of [{}, { Origin: 'https://elsewhere.test' }]) {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers });
+      const hello = await new Promise((resolve, reject) => {
+        ws.onmessage = ({ data }) => resolve(JSON.parse(data));
+        ws.onerror = () => reject(new Error('連不上'));
+      });
+      assert.deepEqual(hello, { type: 'heartbeat' });
+      ws.close();
+    }
   });
 
   it('網頁由靜態檔提供，有雜湊的檔案長期快取', async () => {

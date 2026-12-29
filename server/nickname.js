@@ -19,10 +19,14 @@ function cleanName(value) {
   return [...text].slice(0, MAX_NAME_LENGTH).join('').trimEnd() || null;
 }
 
-/** 伺服器只在這裡設定連線的名字。verified 表示名字是否經過登入確認，目前一律為 false，也不送給用戶端 */
-function setIdentity(ws, name) {
+/**
+ * 伺服器只在這裡設定連線的身分。accountId 是登入者的帳號編號，省略時沿用原本的；
+ * 有帳號的名字才有勾勾（verified）。帳號編號不可送給任何用戶端，也不可寫進紀錄。
+ */
+function setIdentity(ws, name, accountId = ws._accountId ?? null) {
+  ws._accountId = accountId;
   ws._name = cleanName(name);
-  ws._verified = false;
+  ws._verified = accountId !== null;
 }
 
 module.exports = { MAX_NAME_LENGTH, cleanName, setIdentity };

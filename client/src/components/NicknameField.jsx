@@ -8,6 +8,7 @@ import { useGameStore } from '../store/useGameStore';
 export default function NicknameField({ disabled, onEnter }) {
   const nickname = useGameStore((state) => state.nickname);
   const setNickname = useGameStore((state) => state.setNickname);
+  const isLoggedIn = useGameStore((state) => Boolean(state.account));
 
   const handleKeyDown = (event) => {
     // 組字中的 Enter 是選字；Safari 只能靠 keyCode 229 分辨
@@ -29,11 +30,12 @@ export default function NicknameField({ disabled, onEnter }) {
         onKeyDown={handleKeyDown}
         style={input}
       />
-      <p style={hint}>暱稱會顯示給同場的人；公開房間時，首頁上的任何人都看得到。</p>
+      <p style={hint}>{isLoggedIn ? '暱稱會跟著帳號，換電腦也一樣。' : '暱稱會顯示給同場的人；公開房間時，首頁上的任何人都看得到。'}</p>
     </div>
   );
 }
 
 const box = { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, width: 220 };
 const input = { padding: '8px 12px', fontSize: 16, borderRadius: 8, border: '1px solid #ffffff66', background: '#16213e', color: '#fff', textAlign: 'center', width: '100%' };
-const hint = { fontSize: 11, lineHeight: '15px', color: '#999', textAlign: 'center' };
+// 固定兩行高：連上後才知道有沒有登入，換說明文字時不可推動下面的按鈕
+const hint = { minHeight: 30, fontSize: 11, lineHeight: '15px', color: '#999', textAlign: 'center' };

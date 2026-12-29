@@ -14,6 +14,10 @@
   // 每次 dev 與 deploy 之前都會執行：檢查動畫檔並建置網頁，所以不會部署到缺檔或舊的版本
   "build": { "command": "npm run build", "watch_dir": "src" },
 
+  // 允許 Google 登入的網址（逗號分隔）。cookie 跟著網址走，所以只有正式網址；本機由 .dev.vars 覆寫。
+  // 另外要以 wrangler secret 設定 GOOGLE_CLIENT_ID、GOOGLE_CLIENT_SECRET、SESSION_KEY，缺任何一個就不提供登入
+  "vars": { "AUTH_ORIGINS": "https://baseball.derekhsu.net" },
+
   // 網頁與動畫檔。沒有 run_worker_first，符合的請求不會執行 Worker，也就不計入請求額度
   "assets": { "directory": "../client/dist" },
 

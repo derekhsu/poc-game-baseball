@@ -1,0 +1,9 @@
+// 只供測試：量帳號資料庫實際寫入的列數（rowsWritten 只有 Cloudflare 的執行環境有）。
+{
+  "name": "accounts-test",
+  "main": "accounts-worker.js",
+  "compatibility_date": "2026-12-25",
+  "send_metrics": false,
+  "durable_objects": { "bindings": [{ "name": "DB", "class_name": "AccountsTest" }] },
+  "exports": { "AccountsTest": { "type": "durable-object", "storage": "sqlite" } }
+}
