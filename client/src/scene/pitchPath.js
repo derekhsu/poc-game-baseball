@@ -5,7 +5,7 @@
 import { RELEASE_POINT, getSecondsSinceRelease } from './pitchTiming.js';
 import { STRIKE_ZONE, getArrivalPoint } from './strikeZone.js';
 
-/** 過本壘後再飛這段距離（公尺）就隱藏，像進了捕手手套 */
+/** 過本壘後減速停在捕手接球的位置：往捕手方向最多再走這段距離（公尺） */
 export const PASS_THROUGH_M = 0.8;
 
 /** 球抵達本壘後，再等這段時間（毫秒）仍未揮棒就自動判定 */
@@ -63,7 +63,22 @@ function getPointAt(params, end, wobblePhase, s) {
 }
 
 /**
- * 球在離手後 t 秒的位置；超過飛行時間後沿末速直線前進。
+ * 把離手後的秒數換成「照末速飛」的秒數：抵達本壘前相同；之後指數衰減，往捕手方向的距離為
+ * D × (1 − e^(−v·t / D))，速度從末速平滑降到 0。位置與轉動共用，球停住時也不再轉。
+ * @returns {number} 最多是飛行時間加上 D / v
+ */
+export function getCaughtTime(pitch, t) {
+  const flight = getFlightTime(pitch);
+  if (t <= flight) return t;
+  const { brake } = getParams(pitch.pitchType);
+  // z 沒有任何彎曲或飄移項，抵達時的 z 向末速可以直接算
+  const speedZ = ((STRIKE_ZONE.z - RELEASE_POINT[2]) * (1 - brake)) / flight;
+  const stopSec = PASS_THROUGH_M / speedZ;
+  return flight + stopSec * (1 - Math.exp(-(t - flight) / stopSec));
+}
+
+/**
+ * 球在離手後 t 秒的位置；超過飛行時間後沿末速方向減速，停在捕手接球的位置。
  * @param {{ pitchType: string, targetX: number, targetY: number, speed: number }} pitch
  * @param {number} t 離手後的秒數，小於 0 視為 0
  * @returns {[number, number, number]} 世界座標
@@ -73,7 +88,7 @@ export function getPitchPosition(pitch, t) {
   const end = getArrivalPoint(pitch.targetX, pitch.targetY);
   // 蝴蝶球的飄移相位由力道與落點推得，不必多送欄位
   const wobblePhase = (getSpeed(pitch.speed) * 997 + pitch.targetX * 0.37 + pitch.targetY * 0.61) * Math.PI * 2;
-  const u = Math.max(t, 0) / getFlightTime(pitch);
+  const u = Math.max(getCaughtTime(pitch, t), 0) / getFlightTime(pitch);
   if (u < 1) return getPointAt(params, end, wobblePhase, u + params.brake * u * (1 - u));
   const before = getPointAt(params, end, wobblePhase, 1 - END_STEP);
   const overshoot = ((u - 1) * (1 - params.brake)) / END_STEP;
@@ -81,13 +96,12 @@ export function getPitchPosition(pitch, t) {
 }
 
 /**
- * 畫面上飛行中的球的位置；還在投手手上（t < 0）或已過捕手位置時為 null。
+ * 畫面上投來的球的位置；還在投手手上（t < 0）時為 null。
  * 手上的球只在 t < 0 時顯示，兩者用同一個 t 就不會同時出現或同時消失。
+ * 過本壘後不收起，由呼叫端在結果回來時換掉或移除。
  */
 export function getFlyingPosition(pitch, t) {
-  if (t < 0) return null;
-  const position = getPitchPosition(pitch, t);
-  return position[2] > STRIKE_ZONE.z + PASS_THROUGH_M ? null : position;
+  return t < 0 ? null : getPitchPosition(pitch, t);
 }
 
 // 球抵達本壘前還有幾毫秒，抵達後為負

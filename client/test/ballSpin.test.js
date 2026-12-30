@@ -141,3 +141,19 @@ describe('打出去的球的轉動', () => {
     assert.ok(walls > 0 && inAir > 0, `${walls} ${inAir}`);
   });
 });
+
+describe('停住的球', () => {
+  it('投來的球停住後不再轉，減速時角速度連續下降', () => {
+    for (const pitchType of Object.keys(PITCHES)) {
+      const pitched = { pitchType, targetX: 0, targetY: 0, speed: 1 };
+      const flight = getFlightTime(pitched);
+      const at = (t) => getPitchSpin(pitched, t).angle;
+      assert.ok(Math.abs(at(flight + 60) - at(flight + 90)) < 1e-9, `${pitchType} 停住後不轉`);
+      const h = 1e-4;
+      const before = (at(flight) - at(flight - h)) / h;
+      const after = (at(flight + h) - at(flight)) / h;
+      assert.ok(Math.abs(before - after) < before * 0.01, `${pitchType} 過本壘時轉速連續`);
+      assert.ok((at(flight + 0.05 + h) - at(flight + 0.05)) / h < before / 2, `${pitchType} 轉速跟著減慢`);
+    }
+  });
+});

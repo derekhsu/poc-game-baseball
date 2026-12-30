@@ -75,7 +75,8 @@ client/                 Vite + React 19（ESM）
   src/scene/            R3F 場景：球場、球、軌跡、角色、兩種攝影機
   src/scene/playerAssets.js 球員模型與動畫，進大廳就開始載入
   src/scene/strikeZone.js   好球帶尺寸與球的落點（好球框、球路、瞄準共用）
-  src/scene/pitchPath.js    純函式：球種參數、飛行時間、球的位置、自動判定的時限
+  src/scene/pitchPath.js    純函式：球種參數、飛行時間、球的位置（過本壘後減速停住）、自動判定的時限
+  src/scene/batHandoff.js   純函式：打出去的球從投來的球當時的位置接續
   src/scene/pitchTiming.js  投球動畫時刻、出手位置，由 startedAt 換算離手後的秒數
   src/scene/swingPose.js    純函式：打者站位、擊球格的量測值、揮棒姿勢的換算、顯示哪一次揮棒
   src/scene/swingRig.js     把姿勢套到骨架上（下蹲、移髖、腳固定的 IK、傾斜、舉手）
@@ -235,7 +236,8 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 - **一球只有一個時鐘：`incomingPitch.startedAt`。** `socket.js` 在 `ball_in_flight` 之前寫入（打者在 `pitch:incoming`，投手在 `pitch:confirmed`），球、軌跡、手上的球、投球動畫與自動判定都由它推算。畫面更新一律用 `pitchTiming.js` 的 `getFrameTime` 取同一格的時間，不可各自呼叫 `performance.now()`，也不可呼叫 `clock.getElapsedTime()`，否則出手瞬間可能出現兩顆球或沒有球。打者以物件辨識每一球，`incomingPitch` 設定後到判定前不可換成新物件，否則同一球會回應兩次。
 - **球在開始 0.9 秒後才離手。** 投球動畫從第 1.2 秒播起、第 2.1 秒出手，之前球在手上（`Character.jsx`），之後才由 `Ball.jsx` 顯示。待機時不顯示手上的球（右手垂在腿邊，球會陷進大腿）。這些數值與出手位置 `RELEASE_POINT` 集中在 `pitchTiming.js`，換動畫檔時要重新量。
 - **好球帶尺寸只定義在 `client/src/scene/strikeZone.js`**（寬 0.6 m、高 0.7 m、離地 0.5 到 1.2 m，位於 `z = 0.1`），好球框、球的終點與瞄準換算都從這裡取值（揮棒範圍上限要用的半寬與半高，在 `hitZone.js` 與 `gameEngine.js` 各多一份，有測試比對）；`targetX` / `targetY` 的 ±1 對應框的邊緣。
-- **球路只定義在 `client/src/scene/pitchPath.js`。** 球一定抵達 `targetX` / `targetY`，過本壘再飛 0.8 m 後隱藏。新增或改名球種時，`pitchPath.js`、`pitchMenu.js` 與 `server/gameEngine.js` 的清單要一起改（測試會比對）；落點上限 1.6 也在 `gameEngine.js` 與 `pitcherView.js` 各有一份。
+- **投來的球在結果回來前不收起。** 過本壘後指數減速（`getCaughtTime`），往捕手方向最多再走 `PASS_THROUGH_M`（0.8 m）就停住，轉動跟著停。只靠狀態收起：打中換成打出去的球，其餘在 `count:update` 清掉 `incomingPitch`；所以讓比賽停在 `ball_in_flight` 的新路徑要清掉它（`resetMatch` 會清），否則球會停在空中。打中時 `batHandoff.js` 以 `activePlay.startedAt` 那一刻投來的球位置為起點，切換球場鏡頭時補完差距。用戶端不可先猜打不打得中。
+- **球路只定義在 `client/src/scene/pitchPath.js`。** 球一定抵達 `targetX` / `targetY`。新增或改名球種時，`pitchPath.js`、`pitchMenu.js` 與 `server/gameEngine.js` 的清單要一起改（測試會比對）；落點上限 1.6 也在 `gameEngine.js` 與 `pitcherView.js` 各有一份。
 - `Character.jsx` 以 `idle.fbx` 的骨架當模型，其餘 FBX 只取動畫片段；新增動畫時需使用同一套 Mixamo 骨架。`idle.fbx` 是打者的握棒姿勢，投手待機改用 `pitcher.fbx` 開頭的站姿。複製模型必須用 `SkeletonUtils.clone`，`Object3D.clone()` 不會重新綁定骨架，角色會以原始比例停在原點且不會動。
 - **隊伍顏色與背號跟著席位，不跟著角色。** `Game.jsx` 由 `role` 與 `seat` 推得投手、打者各是哪個席位，`TEAMS` 定義 `host`（紅 18）與 `guest`（藍 27）；換局時只換顏色，不重建模型。球具位置、分區界線與球棒握點都是依現有假人的綁定姿勢（公分）與三段動畫量出來的，換模型或動畫時要重新量。
 - **repo 是公開的，Mixamo 的 FBX 不可提交**（授權不允許散布原始檔），根目錄的 `.gitignore` 已排除 `*.fbx`；轉成其他格式的動畫檔也一樣。提交前確認沒有密碼、金鑰或個人資料。

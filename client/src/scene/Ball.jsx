@@ -12,7 +12,7 @@ export default function Ball({ pitch }) {
 
   useFrame((state) => {
     const t = getSecondsSinceRelease(pitch.startedAt, getFrameTime(state));
-    // 投手出手前球還在手上，過了捕手位置就收起來
+    // 投手出手前球還在手上；過本壘後停在捕手位置，結果回來時由 Game 卸載
     const position = getFlyingPosition(pitch, t);
     ball.visible = position !== null;
     if (!position) return;

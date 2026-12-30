@@ -3,7 +3,7 @@
 // 畫面每秒只有 60 格，照真實轉速（每秒 30 多圈）會亂閃或倒轉，所以放慢顯示，只保留快慢的相對關係。
 import { FIELD, getBattedPosition } from './battedBall.js';
 import { FIELD_BALL_RADIUS } from './fieldView.js';
-import { getFlightTime } from './pitchPath.js';
+import { getCaughtTime, getFlightTime } from './pitchPath.js';
 
 /** 每一格最多轉這麼多（弧度） */
 export const MAX_STEP_RAD = Math.PI / 6;
@@ -33,13 +33,13 @@ const SAMPLE_SEC = 0.05;
 const WALL_FOOT = FIELD.fence - 0.5; // 打到牆的球停在這裡（伺服器的 BAT.wallGap）
 
 /**
- * 投球離手後 t 秒的轉動；還沒離手時角度為 0。
+ * 投球離手後 t 秒的轉動；還沒離手時角度為 0，過本壘後跟著球減速到停。
  * @returns {{ axis: number[], angle: number }} 世界座標的轉軸與角度（弧度，右手定則）
  */
 export function getPitchSpin(pitch, t) {
   const { axis, rps, turns } = Object.hasOwn(PITCH_SPINS, pitch.pitchType) ? PITCH_SPINS[pitch.pitchType] : PITCH_SPINS.fastball;
   const perSec = turns ? turns / getFlightTime(pitch) : rps;
-  return { axis, angle: Math.min(perSec * Math.PI * 2, MAX_RAD_PER_SEC) * Math.max(t, 0) };
+  return { axis, angle: Math.min(perSec * Math.PI * 2, MAX_RAD_PER_SEC) * Math.max(getCaughtTime(pitch, t), 0) };
 }
 
 const distanceAt = (play, t) => {

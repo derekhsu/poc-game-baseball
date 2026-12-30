@@ -31,7 +31,7 @@ export default function BallTrail({ pitch }) {
     const t = getSecondsSinceRelease(pitch.startedAt, getFrameTime(state));
 
     // 直接取過去時間的球位置，不累積每一格的紀錄，長度就不受畫面更新率影響。
-    // 出手前與過了捕手位置的時間點沒有球，不畫
+    // 出手前的時間點沒有球，不畫；球停住後，軌跡在約 0.33 秒內收進球裡
     const posAttr = geometry.getAttribute('position');
     let count = 0;
     for (let i = TRAIL_LENGTH - 1; i >= 0; i--) {

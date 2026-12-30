@@ -57,8 +57,9 @@ for (const pitchType of PITCH_TYPES) {
         const [x, y, z] = getPitchPosition(pitch, (flight * i) / 100); // 含過本壘後的一段
         assert.ok([x, y, z].every(Number.isFinite));
         assert.ok(z > previousZ, '球不可倒退');
+        assert.ok(z < STRIKE_ZONE.z + PASS_THROUGH_M, '停在捕手接球的位置之前');
         previousZ = z;
-        if (z <= STRIKE_ZONE.z + PASS_THROUGH_M) assert.ok(y > BALL_RADIUS, '球不可穿過地面');
+        assert.ok(y > BALL_RADIUS, '球不可穿過地面');
       }
     }
   });
@@ -119,7 +120,33 @@ test('出手交接：任何時刻，手上的球與飛行的球最多一顆，�
       assert.ok(!(held && flying));
       if (t <= flight) assert.ok(held || flying);
     }
-    assert.equal(getFlyingPosition(pitch, flight + 0.5), null, '過了捕手位置要隱藏');
+    assert.ok(getFlyingPosition(pitch, flight + 60), '結果回來之前球一直在，不收起');
+  }
+});
+
+test('過本壘後減速停在捕手接球的位置：距離為 D(1 − e^(−vt/D))，越來越慢且不穿地', () => {
+  for (const pitchType of PITCH_TYPES) {
+    for (const pitch of samplePitches(pitchType)) {
+      const flight = getFlightTime(pitch);
+      const end = getPitchPosition(pitch, flight);
+      const speed = (end[2] - getPitchPosition(pitch, flight - 1e-5)[2]) / 1e-5;
+      let previous = end;
+      let previousStep = Infinity;
+      for (let i = 1; i <= 30; i++) {
+        const t = i / 200;
+        const position = getPitchPosition(pitch, flight + t);
+        const expected = PASS_THROUGH_M * (1 - Math.exp((-speed * t) / PASS_THROUGH_M));
+        assert.ok(Math.abs(position[2] - end[2] - expected) < 1e-3, `${pitchType} ${t}`);
+        const step = distance(position, previous);
+        assert.ok(step < previousStep, '只能越來越慢');
+        previous = position;
+        previousStep = step;
+      }
+      const rest = getPitchPosition(pitch, flight + 60);
+      assert.ok(Math.abs(rest[2] - (STRIKE_ZONE.z + PASS_THROUGH_M)) < 1e-9);
+      assert.ok(rest[1] > BALL_RADIUS, '球不可穿過地面');
+      assert.deepEqual(getPitchPosition(pitch, flight + 90), rest, '停住後不再移動');
+    }
   }
 });
 
