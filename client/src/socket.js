@@ -42,7 +42,7 @@ function readRoomParam() {
 
 const connection = createConnection({
   createSocket: () => new WebSocket(WS_URL),
-  onStatus: (status, reason) => useGameStore.getState().setConnectionStatus(status, reason),
+  onStatus: (status, reason, isStopped) => useGameStore.getState().setConnectionStatus(status, reason, isStopped),
   onOpen: handleOpen,
   onLost: handleConnectionLost,
   onMessage: (msg) => resultHold.receive(msg),
@@ -121,16 +121,20 @@ useGameStore.subscribe((state, previous) => {
 // 大廳只需要更新連線狀態；結束畫面保留結果
 function handleConnectionLost(reason) {
   if (watching) {
-    watching.lost(); // 觀戰者不佔席位，重新連上就能回到同一場
+    watching.lost(reason); // 觀戰者不佔席位，重新連上就能回到同一場
     return;
   }
   const store = useGameStore.getState();
   if (reason === 'too_many_messages') store.setLobbyError(reason);
-  if (store.gamePhase === 'game_over') rematch.lost();
+  if (store.gamePhase === 'game_over') {
+    if (reason === 'daily_limit') store.setRematchUnavailable(reason);
+    else rematch.lost();
+  }
   // 正在邀請的小畫面時也要回到首頁說明
   if (!store.inviteRoomId && !['waiting', 'loading', 'playing'].includes(store.gamePhase)) return;
   returnToLobby();
-  store.setConnectionLost(true);
+  // 今天的名額已滿由連線狀態列說明，不必再說連線中斷
+  if (reason !== 'daily_limit') store.setConnectionLost(true);
 }
 
 /** 自己離開房間：關閉連線就會通知對手，再重新連線回到大廳 */
@@ -202,6 +206,9 @@ window.addEventListener('pageshow', (event) => {
   loadPlayerModels(); // 離開時還沒載入完的話，下載可能已被中斷
 });
 
+/** 排隊中按「取消排隊」 */
+export const cancelQueue = () => send('room:leave_queue');
+
 export function send(type, payload = {}) {
   connection.send({ type, ...payload });
 }
@@ -215,11 +222,46 @@ export function requestRoom(type, payload) {
 
 function handleServerMessage(msg) {
   const store = useGameStore.getState();
-  titleNotice.received(msg.type, store.gamePhase);
+  // 輪到了：拿到確認的機會，或排隊中的再來一局開始了
+  const isTurn = msg.type === 'room:queue'
+    ? msg.offerSec !== undefined
+    // 在首頁排隊的人自己加入別的房間也會收到後兩種，那不算
+    : store.gamePhase === 'game_over' && Boolean(store.queue) && (msg.type === 'game:ready' || msg.type === 'room:loading');
+  titleNotice.received(msg.type, store.gamePhase, { isTurn });
 
   switch (msg.type) {
+    case 'room:queue':
+      // 第一則順位就是建立房間的回應；之後的只是更新，不可讓正在等的其他要求提早結束
+      if (!store.queue) store.endRoomRequest();
+      rematch.reset();
+      store.setRematchPending(false);
+      if (msg.offerSec !== undefined) store.setProfileOpen(false); // 「開始」在首頁
+      store.setQueue({ ahead: msg.ahead, offerSec: msg.offerSec, receivedAt: performance.now() });
+      break;
+    case 'room:queue_left':
+      titleNotice.clear();
+      store.setQueue(null);
+      if (msg.reason === 'expired') store.setLobbyError('queue_expired');
+      else if (msg.reason === 'daily_limit') {
+        if (store.gamePhase === 'game_over') {
+          rematch.reset();
+          store.setRematchUnavailable('daily_limit');
+        } else store.setLobbyError('daily_limit');
+      }
+      break;
+    case 'room:closing':
+      // sec 為 null 表示取消
+      store.setClosing(msg.sec === null ? null : { reason: msg.reason, sec: msg.sec, receivedAt: performance.now() });
+      break;
+    case 'room:closed':
+      // 房間已經刪除：大字、球與分頁標題都清掉，回首頁說明原因
+      returnToLobby();
+      store.setLobbyError(`closed_${msg.reason}`);
+      break;
     case 'room:created':
       store.endRoomRequest();
+      store.setQueue(null);
+      store.setClosing(null); // 換房：原本的預告還有效的話，伺服器接著重送
       store.setRoom(msg.roomId, msg.role);
       store.setSeat(msg.seat);
       store.setSpectating(null); // 每個房間都從關閉開始
@@ -245,6 +287,7 @@ function handleServerMessage(msg) {
       // 雙方到齊，但還有人沒載入完；之後每次狀態改變都會再收到，全部載入完才是 game:ready
       store.endRoomRequest();
       rematch.reset();
+      store.setQueue(null);
       store.setRoom(store.roomId, msg.role);
       store.setSeat(msg.seat);
       store.setOpponentLoaded(msg.opponentLoaded);
@@ -343,6 +386,7 @@ function handleServerMessage(msg) {
       // 打完後離開：留在結果畫面。大字停留中不可取消停留，排隊的 game:over 才會照常播完。
       // 舊版伺服器沒有 finished，但已經在結果畫面時同樣留下
       if (msg.finished || store.gamePhase === 'game_over') {
+        store.setQueue(null); // 房間已經離開隊伍
         rematch.opponentLeft();
         break;
       }

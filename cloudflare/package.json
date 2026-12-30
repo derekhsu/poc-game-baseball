@@ -5,7 +5,7 @@
   "scripts": {
     "check": "node scripts/check-models.mjs && node scripts/check-config.mjs",
     "build": "npm run check && npm --prefix ../client run build",
-    "dev": "wrangler dev --port 8293",
+    "dev": "wrangler dev --port 8293 --var MAX_CONNECTIONS_PER_ADDRESS:150",
     "dev:pages": "npm run build && wrangler pages dev --cwd pages -c wrangler.jsonc -c ../wrangler.jsonc --port 8294 --inspector-port 9230",
     "test": "node --test --test-concurrency=1 \"test/**/*.test.js\"",
     "deploy": "wrangler deploy",

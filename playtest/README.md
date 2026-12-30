@@ -19,8 +19,10 @@ cd cloudflare && npm run dev     # http://localhost:8293，最接近線上版，
 | `node playtest/match.mjs --names` | 兩位玩家取 12 個全形字的暱稱打完一場，檢查各端與結束畫面（可加 `--spectators 2`） | 約 2 分半 |
 | `node playtest/names.mjs` | 暱稱欄位、邀請連結的小畫面、記分板、房間列表、同名與看不見的字元。測試對象不可有其他公開房間 | 約 40 秒 |
 | `node playtest/layout.mjs --size 1024x600` | 面板、大字、人數、記分板與好球框有沒有互相遮住（`--names` 用最長的暱稱） | 約 40 秒 |
-| `node playtest/rooms.mjs` | 首頁的公開房間、更新時不會按到別間、房主在背景時的標題提醒；`--part basic`、`update`、`title` 可分開跑。測試對象不可有其他公開房間 | 約 1 分半 |
+| `node playtest/rooms.mjs` | 首頁的公開房間、更新時不會按到別間、房主在背景時的標題提醒；要開超過 20 間房間，伺服器要調高名額（`npm run dev -- --var MAX_ROOMS:100`）；`--part basic`、`update`、`title` 可分開跑。測試對象不可有其他公開房間 | 約 1 分半 |
 | `node playtest/rematch.mjs` | 第一球前對手離開時房主回到等待、再來一局、打完後對手離開；`--part keep`、`ends` 可分開跑，`--proxy` 指定代理連接埠（預設 8297）。測試對象不可有其他公開房間 | 約 1 分 40 秒 |
+| `node playtest/queue.mjs` | 比賽名額與每日用量：排隊、順位、取消、排隊中加入公開房間、輪到與逾時換人、再來一局排隊、每日上限兩段。自己啟動 wrangler（1 個名額、短逾時、很小的額度），不需要先跑 `npm run dev` | 約 1 分鐘 |
+| `node playtest/limits.mjs` | 占用名額的限制：等對手太久與比賽沒有進展的預告、取消、關閉，載入中的一方不載入，同一位址超過上限的說明。自己啟動 wrangler（短逾時、同一位址 4 條），不需要先跑 `npm run dev` | 約 1 分半 |
 | `node playtest/account.mjs` | 登入、暱稱、勾勾、邀請、登出、刪除帳號、戰績與個人頁面（含讀取中、讀不到、20 場捲動）、右上角按鈕的版面、舊分頁刪除、連點、清空暱稱，Worker 與 Pages 各一次。用假的 Google，自己啟動 wrangler，不需要先跑 `npm run dev`（`--mode dev` 只跑一種） | 兩種模式跑全部四段超過單一指令 10 分鐘的限制，放背景執行，或用 `--mode`、`--part`（full、stale、double、cleared）分開跑 |
 | `node playtest/hold.mjs` | 按住蓄力跨過投球、沒揮的球與大字停留不中斷；停留中放開、試揮、換局後放開，每球回應一次 | 約 1 分鐘 |
 | `node playtest/stance.mjs` | 打者用 A／D 與左右鍵移動站位：各端位置、框的範圍、蓄力中移動、投出瞬間按鍵（`--proxy` 指定延遲代理的連接埠，預設 8298）、內外角、中途進場、換局歸零、腳在打擊區內 | 約 1 分半 |

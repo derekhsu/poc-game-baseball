@@ -5,8 +5,19 @@
 const DEFAULTS = {
   PORT: 8080,
   HEARTBEAT_MS: 10000, // 心跳間隔；連續兩次沒有回應，第三次就中斷，所以 20 到 30 秒內會發現斷網
-  MAX_CONNECTIONS: 200, // 同時連線數；一場比賽兩條
-  MAX_ROOMS: 100, // 同時存在的房間，含等待對手的
+  MAX_CONNECTIONS: 150, // 同時連線數，含大廳、排隊與觀戰；150 條整天約 65,000 次請求
+  MAX_ROOMS: 20, // 同時進行的比賽（名額），含等待對手的；打完的房間不算
+  QUEUE_OFFER_SEC: 30, // 排隊輪到後，按「開始」的時間
+  // 占用名額的限制（roomLimits.js）
+  WAITING_LIMIT_SEC: 300, // 有人排隊時，等對手的上限
+  CLOSING_NOTICE_SEC: 60, // 關閉等待中的房間前的預告
+  IDLE_LIMIT_SEC: 120, // 比賽沒有進展的上限
+  IDLE_NOTICE_SEC: 30, // 結束比賽前的預告
+  MAX_CONNECTIONS_PER_ADDRESS: 6, // 同一個網路位址的連線數；沒有位址時（Node.js）不限制
+  // 每日用量保護（dailyUsage.js）：免費方案超量只會停止服務，所以自己先停
+  DAILY_REQUEST_LIMIT: 100000, // 一天的請求額度
+  DAILY_STOP_PERCENT: 80, // 到了就不開新比賽
+  DAILY_CLOSE_PERCENT: 90, // 到了就關閉沒在比賽的連線
   // 觀戰人數，含在 MAX_CONNECTIONS 內：全站上限保留大部分的連線給玩家
   MAX_SPECTATORS_PER_ROOM: 10,
   MAX_SPECTATORS: 40,
@@ -39,6 +50,15 @@ function readConfig(env) {
     heartbeatMs: readPositiveInt(env, 'HEARTBEAT_MS'),
     maxConnections: readPositiveInt(env, 'MAX_CONNECTIONS'),
     maxRooms: readPositiveInt(env, 'MAX_ROOMS'),
+    queueOfferSec: readPositiveInt(env, 'QUEUE_OFFER_SEC'),
+    waitingLimitSec: readPositiveInt(env, 'WAITING_LIMIT_SEC'),
+    closingNoticeSec: readPositiveInt(env, 'CLOSING_NOTICE_SEC'),
+    idleLimitSec: readPositiveInt(env, 'IDLE_LIMIT_SEC'),
+    idleNoticeSec: readPositiveInt(env, 'IDLE_NOTICE_SEC'),
+    maxConnectionsPerAddress: readPositiveInt(env, 'MAX_CONNECTIONS_PER_ADDRESS'),
+    dailyRequestLimit: readPositiveInt(env, 'DAILY_REQUEST_LIMIT'),
+    dailyStopPercent: readPositiveInt(env, 'DAILY_STOP_PERCENT'),
+    dailyClosePercent: readPositiveInt(env, 'DAILY_CLOSE_PERCENT'),
     maxSpectatorsPerRoom: readPositiveInt(env, 'MAX_SPECTATORS_PER_ROOM'),
     maxSpectators: readPositiveInt(env, 'MAX_SPECTATORS'),
     maxListedRooms: readPositiveInt(env, 'MAX_LISTED_ROOMS'),

@@ -17,6 +17,8 @@ function createMatchState() {
     stance: 0, // 打者的站位（見 gameEngine.js），投球時固定；換局與換打者時歸零
     hasPitched: false, // 這一場投出過合法的球嗎；還沒投球時對手離開，房間保留
     rematch: new Set(), // 打完後已按下「再來一局」的席位
+    progressAt: 0, // 比賽最後一次有進展的時間（伺服器的時鐘），見 roomLimits.js
+    closing: null, // 已預告關閉：{ reason, since, at }
   };
 }
 
@@ -72,6 +74,13 @@ function joinRoom(roomId, batterWs) {
 
 function countRooms() {
   return rooms.size;
+}
+
+/** 占用名額的房間數：打完停在結果畫面的不算 */
+function countActiveRooms() {
+  let count = 0;
+  for (const room of rooms.values()) if (room.state !== 'game_over') count += 1;
+  return count;
 }
 
 /** 所有房間，依建立的順序 */
@@ -160,6 +169,18 @@ function removePlayer(ws) {
   return room;
 }
 
+/** 伺服器決定關閉房間：雙方都不再屬於它。回傳原本的玩家，觀戰者由呼叫端處理 */
+function deleteRoom(room) {
+  rooms.delete(room.id);
+  const players = [room.pitcher, room.batter].filter(Boolean);
+  for (const player of players) {
+    player._roomId = null;
+    player._role = null;
+    player._seat = null;
+  }
+  return players;
+}
+
 // 送給雙方與觀戰者，永遠先送玩家
 function broadcast(room, type, payload = {}) {
   const msg = JSON.stringify({ type, ...payload });
@@ -176,6 +197,6 @@ function sendTo(ws, type, payload = {}) {
 }
 
 module.exports = {
-  createMatchState, removeGuest, createRoom, countRooms, getRooms, clearRooms, getJoinError, joinRoom, getRoom, getRoomByWs, removePlayer,
+  createMatchState, removeGuest, createRoom, countRooms, countActiveRooms, getRooms, clearRooms, getJoinError, joinRoom, getRoom, getRoomByWs, removePlayer, deleteRoom,
   findRoomByWatchId, findRoomByListId, getNames, getVerified, getAccounts, countSpectators, broadcast, sendToSpectators, sendTo,
 };

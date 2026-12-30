@@ -1266,9 +1266,9 @@ describe('等待雙方載入模型', () => {
 
 describe('configure', () => {
   it('房間數達到上限時拒絕建立，自己原本的房間不佔名額', () => {
-    const { countRooms } = require('../room');
+    const { countActiveRooms } = require('../room');
     const { host } = createWaitingRoom();
-    configure({ maxRooms: countRooms() });
+    configure({ maxRooms: countActiveRooms() }); // 打完的房間不佔名額
     const other = createFakeWs();
     handleMessage(other, { type: 'room:create' });
     assert.deepEqual(other.sent, [{ type: 'room:error', error: 'room_limit' }]);

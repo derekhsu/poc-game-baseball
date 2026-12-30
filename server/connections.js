@@ -18,6 +18,8 @@ const CLOSE = {
   tooManyMessages: [4002, 'too_many_messages'],
   serverError: [4003, 'server_error'],
   shutdown: [4004, 'server_shutdown'],
+  dailyLimit: [4005, 'daily_limit'], // 今天的用量快到上限，見 dailyUsage.js
+  tooManyConnections: [4006, 'too_many_connections'], // 同一個網路位址的連線太多
 };
 
 /**
@@ -29,11 +31,21 @@ const CLOSE = {
  * @param {(line: string) => void} options.log
  */
 function createConnections({ config, onMessage, onLeave, abort = () => {}, log }) {
-  const active = new Map(); // 使用中的連線 → { missed: 連續沒有回應的心跳次數, takeToken: 訊息頻率 }
+  const active = new Map(); // 使用中的連線 → { missed: 連續沒有回應的心跳次數, takeToken: 訊息頻率, address }
+  // 各位址使用中的連線數。位址只是計數用的鍵，只留在記憶體，不可寫進紀錄、訊息與錯誤文字
+  const addresses = new Map();
 
   // 立刻視為離開，不等關閉交握：對方可能已經斷網，等下去對手也會跟著等
   const leave = (ws) => {
-    if (active.delete(ws)) onLeave(ws);
+    const state = active.get(ws);
+    if (!state) return;
+    active.delete(ws);
+    if (state.address) {
+      const left = addresses.get(state.address) - 1;
+      if (left) addresses.set(state.address, left);
+      else addresses.delete(state.address);
+    }
+    onLeave(ws);
   };
 
   const abortLater = (ws) => {
@@ -69,16 +81,26 @@ function createConnections({ config, onMessage, onLeave, abort = () => {}, log }
     /**
      * 新的連線。人數已滿時告知原因後關閉
      * @param {object} [hello] 只附在第一則心跳的欄位
+     * @param {string} [address] 同一來源的計數鍵；沒有就不限制
      */
-    accept(ws, hello) {
+    accept(ws, hello, address) {
       // 先接受再關閉：在握手時拒絕的話，瀏覽器拿不到原因
       if (active.size >= config.maxConnections) {
         log('連線數已達上限');
         closeSoon(ws, CLOSE.serverFull);
         return;
       }
+      if (address) {
+        const count = addresses.get(address) ?? 0;
+        if (count >= config.maxConnectionsPerAddress) {
+          log('單一來源的連線數已達上限');
+          closeSoon(ws, CLOSE.tooManyConnections);
+          return;
+        }
+        addresses.set(address, count + 1);
+      }
       const takeToken = createRateLimit({ perSec: config.messagesPerSec, burst: config.messageBurst });
-      active.set(ws, { missed: 0, takeToken });
+      active.set(ws, { missed: 0, takeToken, address });
       beat(ws, hello); // 第一則心跳代表「已接受」，用戶端收到才算連上
     },
 
@@ -106,6 +128,12 @@ function createConnections({ config, onMessage, onLeave, abort = () => {}, log }
         drop(ws, CLOSE.serverError);
       }
     },
+
+    /** 由外部決定關閉一條使用中的連線 */
+    drop,
+
+    /** 不接受這條新連線：告知原因後關閉 */
+    reject: closeSoon,
 
     /** 連線已關閉 */
     leave,
@@ -138,6 +166,7 @@ function createConnections({ config, onMessage, onLeave, abort = () => {}, log }
     closeAll() {
       const sockets = [...active.keys()];
       active.clear();
+      addresses.clear();
       for (const ws of sockets) closeSoon(ws, CLOSE.shutdown);
     },
 

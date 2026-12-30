@@ -1,12 +1,23 @@
 // server/messageHandler.js
-const { createMatchState, removeGuest, createRoom, countRooms, getJoinError, joinRoom, findRoomByListId, getRoomByWs, removePlayer, getNames, getVerified, getAccounts, broadcast, sendToSpectators, sendTo } = require('./room');
+const { createMatchState, removeGuest, createRoom, getJoinError, joinRoom, findRoomByListId, getRoomByWs, getRooms, removePlayer, deleteRoom, getNames, getVerified, getAccounts, broadcast, sendToSpectators, sendTo } = require('./room');
 const { announceStart, setSpectating, spectate, stopWatching, endSpectating } = require('./spectators');
 const { setIdentity } = require('./nickname');
 const { setPublic, relist } = require('./publicRooms');
+const { createMatchQueue } = require('./matchQueue');
+const { createRoomLimits } = require('./roomLimits');
 const { isValidPitch, isValidStance, isValidSwing, limitSwing, resolveAtBat, applyResult, determineWinner } = require('./gameEngine');
 
 // 由 gameServer.js 在啟動時設定；單元測試不設定就沒有上限，也不記錄
-let maxRooms = Infinity;
+const newQueue = (maxRooms = Infinity, offerSec = 30) => createMatchQueue({ maxRooms, offerSec, restart: restartMatch });
+let matchQueue = newQueue();
+const newLimits = (options = {}) => createRoomLimits({
+  ...options,
+  notify: (room, type, payload) => {
+    for (const ws of [room.pitcher, room.batter]) sendTo(ws, type, payload);
+  },
+});
+let roomLimits = newLimits();
+let getUsageLevel = () => 0;
 let spectatorLimits = { maxSpectators: Infinity, maxSpectatorsPerRoom: Infinity };
 let onPitchResolved = () => {};
 let onRename = () => {};
@@ -15,7 +26,13 @@ let getProfile = () => null;
 
 /**
  * @param {object} options
- * @param {number} [options.maxRooms] 同時存在的房間上限
+ * @param {number} [options.maxRooms] 同時進行的比賽上限（打完的房間不算）
+ * @param {number} [options.queueOfferSec] 排隊輪到後的確認時間
+ * @param {number} [options.waitingLimitSec] 這一項與下面三項見 roomLimits.js
+ * @param {number} [options.closingNoticeSec]
+ * @param {number} [options.idleLimitSec]
+ * @param {number} [options.idleNoticeSec]
+ * @param {() => number} [options.getUsageLevel] 每日用量保護的階段，見 dailyUsage.js
  * @param {number} [options.maxSpectators] 全站的觀戰人數上限
  * @param {number} [options.maxSpectatorsPerRoom] 每場的觀戰人數上限
  * @param {(room: object, swing: object | null, result: object) => void} [options.onPitchResolved]
@@ -27,8 +44,11 @@ let getProfile = () => null;
  */
 function configure(options) {
   ({
-    maxRooms = Infinity, onPitchResolved = () => {}, onRename = () => {}, onResult = () => {}, getProfile = () => null,
+    getUsageLevel = () => 0, onPitchResolved = () => {}, onRename = () => {}, onResult = () => {}, getProfile = () => null,
   } = options);
+  matchQueue = newQueue(options.maxRooms, options.queueOfferSec);
+  const { waitingLimitSec, closingNoticeSec, idleLimitSec, idleNoticeSec } = options;
+  roomLimits = newLimits({ waitingLimitSec, closingNoticeSec, idleLimitSec, idleNoticeSec });
   const { maxSpectators = Infinity, maxSpectatorsPerRoom = Infinity } = options;
   spectatorLimits = { maxSpectators, maxSpectatorsPerRoom };
 }
@@ -58,19 +78,13 @@ function handleMessage(ws, msg) {
       if (profile) sendTo(ws, 'account:profile', profile);
       break;
     }
-    case 'room:create': {
-      // 離開時會刪除的房間不佔名額；第一球前的 guest 離開，房間會留下
-      const current = getRoomByWs(ws);
-      if (countRooms() - (current && !keepsRoom(current, ws) ? 1 : 0) >= maxRooms) {
-        sendTo(ws, 'room:error', { error: 'room_limit' });
-        return;
-      }
-      leaveRoom(ws);
-      const room = createRoom(ws);
-      // seat 一律取自連線的 _seat（由 room.js 指定），不在這裡寫死
-      sendTo(ws, 'room:created', { roomId: room.id, role: 'pitcher', seat: ws._seat });
+    case 'room:create':
+      requestCreate(ws, msg.queue === true);
       break;
-    }
+    case 'room:leave_queue':
+      // 只有排隊中的連線能取消；打完的房間要離開房間才會離開隊伍
+      if (matchQueue.remove(ws)) sendTo(ws, 'room:queue_left', { reason: 'left' });
+      break;
     case 'room:join': {
       // 確定能加入才離開舊房間；加入失敗時原本的房間不變
       const error = getJoinError(msg.roomId, ws);
@@ -122,6 +136,7 @@ function handleMessage(ws, msg) {
       room.currentPitch = { type: msg.pitchType, targetX: msg.targetX, targetY: msg.targetY, speed: msg.speed };
       room.state = 'ball_in_flight';
       room.hasPitched = true;
+      room.progressAt = Date.now();
       // 站位隨球路送出：投出瞬間才送到的移動不算，打者以這個值為準
       const incoming = { pitchType: msg.pitchType, targetX: msg.targetX, targetY: msg.targetY, speed: msg.speed, stance: room.stance };
       sendTo(room.batter, 'pitch:incoming', incoming);
@@ -174,6 +189,7 @@ function startWhenLoaded(room) {
   const { pitcher, batter } = room;
   const isReady = Boolean(pitcher._isLoaded && batter._isLoaded);
   if (isReady) room.state = 'pitcher_turn';
+  room.progressAt = Date.now(); // 進入房間與有人載入完成都經過這裡
   const names = getNames(room);
   const verified = getVerified(room);
   for (const [ws, role] of [[pitcher, 'pitcher'], [batter, 'batter']]) {
@@ -203,6 +219,7 @@ function resolvePitch(room, attempt) {
   const { count, event } = applyResult(room.count, outcome, room.battingSeat);
   room.count = count;
   room.state = 'pitcher_turn';
+  room.progressAt = Date.now();
 
   // swung：沒揮棒的好球與揮空的 outcome 相同，兩端靠它決定要不要播揮棒動畫
   broadcast(room, 'hit:result', {
@@ -243,6 +260,7 @@ function handleInningOver(room) {
   } else {
     // 遊戲結束
     room.state = 'game_over';
+    room.overAt = Date.now(); // 每日用量保護要等結果播完才關閉連線
     const score = room.count.score;
     const winner = determineWinner(score);
     broadcast(room, 'game:over', { winner, score });
@@ -252,19 +270,67 @@ function handleInningOver(room) {
   }
 }
 
-/** 打完後某一方想再打一場；兩人都按了才重新開始 */
+/**
+ * 建立房間。沒有名額或前面有人排隊時進入隊伍；舊網頁不會帶 queue，照舊回 room_limit。
+ * @param {object} ws
+ * @param {boolean} canQueue
+ */
+function requestCreate(ws, canQueue) {
+  if (getUsageLevel() > 0) {
+    sendTo(ws, 'room:error', { error: 'daily_limit' });
+    return;
+  }
+  const current = getRoomByWs(ws);
+  // 換房：原本的房間占著名額而且離開就刪除，等於拿自己的名額換，不必排隊
+  const isSwap = current && current.state !== 'game_over' && !keepsRoom(current, ws);
+  if (matchQueue.hasOffer(ws)) matchQueue.claim(ws);
+  else if (!isSwap && !matchQueue.hasSpace()) {
+    // 只有在首頁的連線能排隊；在房間或觀戰中的保持原狀
+    if (canQueue && !current && !ws._watching) matchQueue.enqueue(ws, Date.now());
+    else sendTo(ws, 'room:error', { error: 'room_limit' });
+    return;
+  }
+  // 原本就在等對手的房主換房，不可藉此重算等待時間或取消已發出的預告
+  const waited = current?.state === 'waiting' ? { createdAt: current.createdAt, closing: current.closing } : null;
+  leaveRoom(ws);
+  const room = createRoom(ws);
+  if (waited) {
+    room.createdAt = waited.createdAt;
+    room.closing = waited.closing;
+  }
+  // seat 一律取自連線的 _seat（由 room.js 指定），不在這裡寫死
+  sendTo(ws, 'room:created', { roomId: room.id, role: 'pitcher', seat: ws._seat });
+  // 用戶端進了新房間，要重新告訴他還剩多久
+  if (room.closing) sendTo(ws, 'room:closing', { reason: room.closing.reason, sec: Math.max(Math.ceil((room.closing.at - Date.now()) / 1000), 0) });
+}
+
+/** 打完後某一方想再打一場；兩人都按了才需要名額，沒有名額就整個房間排隊 */
 function requestRematch(ws) {
   const room = getRoomByWs(ws);
-  if (!room || room.state !== 'game_over') return;
+  if (!room || room.state !== 'game_over' || matchQueue.hasRoom(room)) return;
+  const other = ws === room.pitcher ? room.batter : room.pitcher;
+  if (getUsageLevel() > 0) {
+    // 不開新比賽。先回 room:rematch 讓用戶端停止等待；先按的一方也要知道
+    sendTo(ws, 'room:rematch', { you: true, opponent: room.rematch.has(other._seat) });
+    for (const player of room.rematch.has(other._seat) ? [ws, other] : [ws]) sendTo(player, 'room:queue_left', { reason: 'daily_limit' });
+    room.rematch.clear();
+    return;
+  }
   const isNew = !room.rematch.has(ws._seat);
   room.rematch.add(ws._seat);
   if (room.rematch.size === 2) {
-    restartMatch(room);
+    if (matchQueue.hasSpace()) {
+      restartMatch(room);
+      return;
+    }
+    // 先照舊回覆 room:rematch，room:queue 由 syncQueue 接著送，用戶端 5 秒的等待才不會誤判
+    for (const player of [ws, other]) sendTo(player, 'room:rematch', { you: true, opponent: true });
+    matchQueue.enqueueRoom(room);
     return;
   }
   // 一定回覆送出的人，用戶端才分得出伺服器認不認得這個訊息
   sendTo(ws, 'room:rematch', { you: true, opponent: false });
-  if (isNew) sendTo(ws === room.pitcher ? room.batter : room.pitcher, 'room:rematch', { you: false, opponent: true });
+  if (isNew) sendTo(other, 'room:rematch', { you: false, opponent: true });
 }
 
 // 同一個房間從頭開始：房主先投，換一個 matchId，揮棒紀錄才不會混在一起
@@ -307,12 +373,43 @@ function leaveRoom(ws) {
   const finished = room.state === 'game_over';
   const other = room.pitcher || room.batter;
   // finished：打完後離開，另一方留在結果畫面。舊網頁不看這個欄位，照舊回首頁
-  if (other) sendTo(other, 'opponent:disconnected', finished ? { finished } : {});
+  if (other) {
+    sendTo(other, 'opponent:disconnected', finished ? { finished } : {});
+    if (finished) other._overAt = room.overAt; // 房間刪掉後仍要讓他看完結果
+  }
   endSpectating(room, finished ? 'finished' : 'player_left');
 }
 
 function handleDisconnect(ws) {
+  matchQueue.remove(ws);
   leaveRoom(ws);
 }
 
-module.exports = { configure, handleMessage, handleInningOver, handleDisconnect };
+/** 每則訊息、連線離開與心跳之後呼叫：分配空出的名額、關閉占用太久的房間；不開新比賽時清空隊伍 */
+function syncQueue() {
+  const settle = () => {
+    if (getUsageLevel() > 0) matchQueue.flush('daily_limit');
+    else matchQueue.sync(Date.now());
+  };
+  settle();
+  const nextDue = () => roomLimits.next(getRooms(), matchQueue.state().queued.length > 0, Date.now());
+  for (let due = nextDue(); due; due = nextDue()) {
+    closeRoom(due.room, due.reason);
+    settle(); // 空出的名額給了下一組，再看其他房間還要不要關
+  }
+}
+
+// 比賽沒打完就關閉，不記戰績。觀戰者沿用「比賽已中止」
+function closeRoom(room, reason) {
+  for (const player of deleteRoom(room)) sendTo(player, 'room:closed', { reason });
+  endSpectating(room, 'player_left');
+}
+
+/** 每個心跳呼叫一次 */
+function expireQueueOffers() {
+  matchQueue.expire(Date.now());
+}
+
+const getQueueState = () => matchQueue.state();
+
+module.exports = { configure, handleMessage, handleInningOver, handleDisconnect, syncQueue, expireQueueOffers, getQueueState };

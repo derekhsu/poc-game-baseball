@@ -309,7 +309,8 @@ async function scenario(mode, part) {
   const google = await startFakeGoogle();
   const port = await getFreePort();
   const url = `http://localhost:${port}/`;
-  const server = await startWrangler(mode, { port, env: google.env(`http://localhost:${port}`) });
+  // 全部的分頁與連線都來自同一個位址
+  const server = await startWrangler(mode, { port, env: { ...google.env(`http://localhost:${port}`), MAX_CONNECTIONS_PER_ADDRESS: 150 } });
   const browser = await K.launch(options);
   const shot = (page, name) => page.shot(`${mode}-${name}`);
   try {

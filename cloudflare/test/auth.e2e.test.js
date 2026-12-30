@@ -30,7 +30,8 @@ for (const mode of ['dev', 'pages']) {
       google = await startFakeGoogle();
       const port = await getFreePort();
       base = `http://localhost:${port}`;
-      server = await startWrangler(mode, { port, env: { ...google.env(base), AUTH_TIMEOUT_MS: 500 } });
+      // 測試的連線全部來自同一個位址
+      server = await startWrangler(mode, { port, env: { ...google.env(base), AUTH_TIMEOUT_MS: 500, MAX_CONNECTIONS_PER_ADDRESS: 150 } });
     });
 
     after(async () => {

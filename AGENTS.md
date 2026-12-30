@@ -22,6 +22,9 @@ server/                 遊戲伺服器（CommonJS）；除了 index.js 與 swin
   room.js               房間的建立與加入、玩家離開（保留或刪除房間），broadcast（含觀戰者）與 sendTo
   spectators.js         觀戰的開關、進出、快照與人數通知
   publicRooms.js        公開房間的開關、首頁列表的內容與推送
+  matchQueue.js         比賽名額與排隊
+  roomLimits.js         等對手太久與比賽沒有進展的房間，預告後關閉
+  dailyUsage.js         每日請求用量的估算與兩段保護
   safeSend.js           送出訊息；失敗時不丟例外，改為要求關閉那條連線
   gameEngine.js         純函式：initialCount（初始計數）、isValidPitch（投球檢查）、resolveAtBat（判定）、applyResult（計數）、determineWinner（勝負）
   battedBall.js         純函式：擊球方向、仰角、初速，落點與守備判定
@@ -29,6 +32,8 @@ server/                 遊戲伺服器（CommonJS）；除了 index.js 與 swin
 cloudflare/             線上版的轉接層與部署設定（ESM），wrangler 只裝在這裡
   src/index.js          Worker 與 Durable Object：把 Cloudflare 的 WebSocket 接到 gameServer.js
   src/swingLogDb.js     揮棒紀錄寫進 SQLite 與匯出
+  src/usageDb.js        每日用量存在 SQLite，只有一列
+  src/address.js        純函式：網路位址 → 同一來源的計數鍵
   src/auth.js           純函式：登入設定、簽章的 cookie、ID token 的檢查、刪除帳號用的代碼
   src/authRoutes.js     /auth/login、/auth/callback、/auth/logout、/auth/delete
   src/accountsDb.js     帳號與戰績的資料表、寫入上限
@@ -64,6 +69,9 @@ client/                 Vite + React 19（ESM）
   src/components/roomRows.js    純函式：公開房間列表的各列，游標在列表內時維持順序
   src/components/rematchView.js 純函式：結果畫面的「再來一局」可不可以按與說明
   src/components/waitedText.js  純函式：等了多久 → 中文說明
+  src/components/QueueSlot.jsx  首頁「建立房間」的位置：按鈕、排隊順位、輪到後的「開始」
+  src/components/queueText.js 純函式：排隊順位、倒數、關閉預告與每日上限的說明
+  src/components/ClosingNotice.jsx  房間即將被關閉的預告（等待、載入與比賽畫面共用）
   src/components/errorText.js   純函式：錯誤代碼 → 中文說明
   src/components/resultText.js  純函式：判定結果 → 大字、顏色與揮棒動畫
   src/pitcher/          投手 UI、棒球虛影（AimBall）與 usePitching（自由選落點 → 球種 → 力量條）
@@ -156,7 +164,8 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 | C→S | `player:set_name` | `name`（不在房間也沒在觀戰時才有效，沒有回覆） |
 | C→S | `account:profile` | —（要自己的個人頁面；訪客送出時忽略） |
 | S→C | `account:profile` | `since`, `wins`, `losses`, `draws`, `runsFor`, `runsAgainst`, `recent`（`[{ day, score, opponentScore, opponent }]`，已刪除的 `opponent` 為 `null`，沒取暱稱的另有 `unnamed: true`）；只回給本人 |
-| C→S | `room:create` | — |
+| C→S | `room:create` | `queue`：`true` 表示沒有名額時排隊；舊版網頁不帶，照舊回 `room_limit` |
+| C→S | `room:leave_queue` | —（取消排隊） |
 | C→S | `room:join` | `roomId` |
 | C→S | `room:set_spectating` | `enabled`（只有房主在 `waiting` 時有效） |
 | C→S | `room:set_public` | `enabled`（只有房主在 `waiting` 時有效） |
@@ -170,11 +179,15 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 | C→S | `pitch:no_swing` | — |
 | S→C | `heartbeat` / `pong` | —。每條連線的**第一則**心跳在可以登入的網址多帶 `account`：登入者 `{ name, named, tag }`、訪客 `null`；不能登入時沒有這個欄位。`named` 表示帳號取過或清空過暱稱，`tag` 是刪除帳號時比對的代碼 |
 | S→C | `room:created` | `roomId`, `role`, `seat`（固定為 `host`） |
-| S→C | `room:error` | `error`（`room_not_found` / `room_full` / `room_limit` / `public_room_gone`） |
+| S→C | `room:error` | `error`（`room_not_found` / `room_full` / `room_limit` / `public_room_gone` / `daily_limit`） |
+| S→C | `room:queue` | `ahead`（前面幾組）；輪到連線時另有 `offerSec`（剩餘秒數）。順位改變才送 |
+| S→C | `room:queue_left` | `reason`（`left` / `expired` / `daily_limit`） |
+| S→C | `room:closing` | `reason`（`waiting` 等對手太久 / `idle` 比賽沒有進展）, `sec`（幾秒後關閉，`null` 表示取消）；只送玩家 |
+| S→C | `room:closed` | `reason`（同上）；房間已刪除，回首頁。觀戰者收到 `spectate:ended`（`player_left`） |
 | S→C | `room:loading` | `role`, `seat`, `opponentLoaded`, `names`（`{ host, guest }`，沒有暱稱為 `null`；雙方到齊但有人還沒載入完） |
 | S→C | `game:ready` | `role`, `seat`, `names`（各自收到自己的席位；雙方都載入完才送，收到就開始） |
 | S→C | `room:waiting` | `role`, `seat`；加入的一方在第一球前離開，只送房主，之後接著重送 `room:public` 與 `room:spectating` |
-| S→C | `room:rematch` | `you`, `opponent`（各自有沒有按「再來一局」）；只送玩家。兩人都按了不送這則，直接 `game:ready` |
+| S→C | `room:rematch` | `you`, `opponent`（各自有沒有按「再來一局」）；只送玩家。兩人都按了而且有名額時不送這則，直接 `game:ready`；要排隊時雙方各收到一則兩欄都是 `true` 的，接著 `room:queue` |
 | S→C | `room:public` | `enabled`；只送房主，回應 `room:set_public`，回到等待時也會送 |
 | S→C | `room:list` | `waiting`（`[{ listId, name, waitedSec }]`，`name` 是房主的暱稱）, `playing`（`[{ watchId, watching, names }]`）；只送不在房間也沒在觀戰的人，隨時會到；剛連上就會收到，所以用連結進來的人也會先收到一次 |
 | S→C | `room:spectating` | `enabled`, `watching`（人數）, `watchId`（只給房主）；只送玩家，沒開放過就不送 |
@@ -194,7 +207,7 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 
 `score` 一律是以席位為鍵的 `{ host, guest }`，`winner` 是 `host`、`guest` 或 `draw`，都由伺服器決定。
 
-連線由伺服器主動關閉時，原因在關閉代碼（4000 到 4004）與 `reason`，清單是 `connections.js` 的 `CLOSE`，說明文字在 `errorText.js`。
+連線由伺服器主動關閉時，原因在關閉代碼（4000 到 4006）與 `reason`，清單是 `connections.js` 的 `CLOSE`，說明文字在 `errorText.js`。
 
 新增或修改訊息時，`server/messageHandler.js` 的 `handleMessage` 與 `client/src/socket.js` 的 `handleServerMessage` 必須同步更新。
 
@@ -254,7 +267,7 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 - **線上可能有兩個網址，遊戲伺服器只有一個。** Pages 網站（`cloudflare/pages/`）只放網頁並轉送 `/ws`，Worker 新增要給網頁使用的路徑時，`pages/functions/` 也要加；`/swings` 不可轉送。Pages 專案不可與 Worker 同名，否則本機模擬時網站會沒有回應。兩邊要一起部署。
 - **`_headers` 不可給 `/assets/*` 長期快取。** Pages 找不到檔案時回傳首頁（200），部署後的一兩分鐘內新程式檔可能還沒傳到，瀏覽器會把首頁內容當成程式檔存起來，之後一直打不開。用預設的每次確認，重新整理就會恢復。
 - **揮棒紀錄是匿名的**（與帳號資料分開存放）：不可加入 IP、User-Agent、房間代碼。Cloudflare 免費方案每天只能寫 100,000 列，超過會讓整個伺服器當天無法啟動，所以 `SWING_LOG_MAX_ROWS` 是總筆數上限，不可調到接近這個數字。Node.js 伺服器要設定 `SWING_LOG_FILE` 才會寫檔。
-- **自己的連線中斷時回到大廳並顯示提示**（store 的 `connectionLost`），等待對手與比賽中都一樣；結束畫面保留結果，但最後一球的大字停留中斷線會直接回大廳。只有連上後意外中斷才算，連不上、主動關閉與舊連線遲到的事件都不算。大廳依 `connectionStatus` 停用按鈕，自動重試間隔在 `connection.js` 的 `RETRY_DELAYS_MS`；伺服器滿員時改為一分鐘（`FULL_RETRY_MS`），每次重試都會用掉免費額度，不可縮短。`send` 在沒連上時會直接丟掉訊息，新增操作時要確定斷線後不會停在等待畫面。
+- **自己的連線中斷時回到大廳並顯示提示**（store 的 `connectionLost`），等待對手與比賽中都一樣；結束畫面保留結果，但最後一球的大字停留中斷線會直接回大廳。只有連上後意外中斷才算，連不上、主動關閉與舊連線遲到的事件都不算。大廳依 `connectionStatus` 停用按鈕，重試規則在 `connection.js`：有關閉原因（`server_shutdown` 與 `server_error` 除外，含不認得的）照 `REJECT_DELAYS_MS` 重試 `REJECT_RETRIES` 次後停止（`server_error` 只有第一次馬上重連，穩定前再遇到就算拒絕），拒絕次數要連線穩定滿 `STABLE_MS`（5 分鐘）才歸零（網路中斷的次數收到第一則心跳就歸零），`daily_limit` 不重試，網路中斷照 `RETRY_DELAYS_MS`、連續 `LEGACY_TRIES` 次後改 `SLOW_RETRY_MS`。每次重試都會用掉免費額度，被拒絕的分頁一天要少於 432 次（`client/test/retry.test.js`），不可縮短。`send` 在沒連上時會直接丟掉訊息，新增操作時要確定斷線後不會停在等待畫面。
 - **觀戰者不是玩家。** 伺服器只記在 `room.spectators` 與連線的 `_watching`，不可設定 `_roomId`、`_role`、`_seat`，否則離線時會刪除房間。用戶端的 `role`、`seat`、`roomId` 一律是 `null`；場上的席位由局數推算（`getPitcherSeat`），換局用 `getNextRole`，不可寫成「不是投手就變成投手」。觀戰代碼與房間代碼不同，只給房主，以及同時公開時的首頁列表；觀戰者不可收到房間代碼。
 - **送訊息一律經過 `safeSend`。** 直接呼叫 `ws.send` 丟出的例外會被算在「正在處理的那則訊息」上，踢掉無辜的玩家。`broadcast` 永遠先送玩家，再送觀戰者。
 - **公開房間的列表不可洩漏房間代碼，也不可讓人推測私人房間存在。** 加入用 `listId`：每次公開換一組，取消公開或有人加入就清成 `null`。加入失敗一律是 `public_room_gone`，不說明是哪一種。只有 `isPublic` 而且等待對手的，或 `isPublic` 而且開放觀戰、還沒打完的房間會列出。
@@ -287,6 +300,16 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 - **已知限制：部署前就開著的舊網頁當房主時，不認得 `room:waiting`**，加入的人在第一球前離開後會停在比賽畫面，重新整理可回首頁（只在部署後的短時間內發生，不為此保留舊路徑）。
 - **新的一場從 `resetMatch` 開始。** 斷線或打完後可以不重新整理就再開一場，所以收到 `game:ready` 時由 store 的 `resetMatch` 清掉上一場的狀態；store 新增與單場比賽有關的欄位時，要一併加進 `resetMatch`（QA S1-4，已修復）。
 - `client/README.md`、`client/src/index.css`、`client/src/App.css` 與 `client/src/assets/` 都是 Vite 範本留下的檔案，程式沒有引用；實際樣式寫在各元件的 inline style 與 `client/index.html`。
+- **名額是推算的，不另外計數**（`matchQueue.js`）：`state !== 'game_over'` 的房間數加上已輪到、還沒按「開始」的連線，上限 `MAX_ROOMS`。分配只在 `gameServer.js` 的 `update`（每則訊息、連線加入與離開、心跳之後）做，不在各個釋出名額的地方通知，也不另設計時器。加入別人的房間永遠不必排隊。
+- **換房不必排隊的條件是原本的房間占著名額而且離開就刪除**；需要排隊而人在房間或觀戰中時回 `room_limit`、保持原狀。隊伍裡只有首頁的連線與雙方都按了「再來一局」的房間。`room:leave_queue` 只對連線有效。
+- **輪到後的逾時只在心跳收回**，而且多等 `OFFER_GRACE_MS`，不可比畫面的倒數早。收回前送來的 `room:create` 一律算數；用戶端倒數到 0 只等 `room:queue_left`，不自己離隊。
+- **排隊中不可讓網頁離開**，否則失去順位（列表的「觀戰」改開新分頁）。用戶端的 `queue` 在 `resetMatch`、斷線與進入房間時清掉；新增離開首頁的途徑時要考慮。
+- **每日用量保護**（`dailyUsage.js`）：連線數 × 2 + 訊息數 ÷ 20，以 UTC 換日，被拒絕的連線也算。80% 不開新比賽並清空隊伍，90% 關閉沒在比賽的連線並拒絕新連線；打完的連線等 `RESULT_DISPLAY_MS`（要比 `resultHold.js` 最長的停留久）。用量每 5 分鐘與最後一人離開時存 1 列。
+- **`daily_limit` 不可自動重試**（`connection.js`），每次重試都會用掉剩下的額度。觀戰頁面停在終點畫面。
+- **占用太久的房間由 `roomLimits.js` 關閉**，只在 `syncQueue` 裡檢查，不設計時器；一次只關一間，空出的名額分給排隊的人後再看其他房間。預告之後多等 `CLOSE_GRACE_MS` 才關。
+- **比賽有沒有進展看 `room.progressAt`**，只在進入房間與有人載入完成（`startWhenLoaded`）、接受投球、判定一球時更新。新增讓比賽前進的動作要更新它；心跳、移動站位與被忽略的訊息不可更新。
+- **等對手的時間是 `createdAt`**（公開列表的等待時間與關閉期限共用），只有對手離開時重新起算。原房主換房（`room:create`）要沿用 `createdAt` 與已發出的 `closing`。
+- **同一位址的上限只認不透明的鍵**：Worker 移除外來的 `X-BB-Address` 後由 `CF-Connecting-IP` 產生（`cloudflare/src/address.js`），`server/` 只拿來計數。位址與鍵只在記憶體，不可寫進資料庫、紀錄、訊息與錯誤文字。`npm run dev` 與自己啟動 wrangler 的測試，全部連線來自同一個位址，要調高 `MAX_CONNECTIONS_PER_ADDRESS`。
 
 ## 慣例
 

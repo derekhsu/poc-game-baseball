@@ -100,10 +100,11 @@ export function createWatching({ watchId, getStore, send, closeConnection, cance
     /** 每次連上時呼叫 */
     request,
     finish,
-    /** 連線意外中斷，之後會自動重連 */
-    lost() {
+    /** 連線意外中斷，之後會自動重連；今天的名額已滿時不重連 */
+    lost(reason) {
       if (isClosed) return;
-      show('reconnecting');
+      if (reason === 'daily_limit') stop(reason);
+      else show('reconnecting');
     },
     /** 處理 spectate:state、spectate:error、spectate:ended */
     handle(msg) {

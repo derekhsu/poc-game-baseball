@@ -45,9 +45,10 @@ function writeConfigs(dir, env) {
  * @param {object} [options]
  * @param {number} [options.port]
  * @param {Record<string, string | number>} [options.env] 假的 .dev.vars，會覆寫 wrangler.jsonc 的 vars
+ * @param {string} [options.state] 資料庫的資料夾；重新啟動要讀回同一份時指定，由呼叫端刪除
  * @returns {Promise<{ port: number, output: () => string, stop: () => Promise<void> }>}
  */
-export async function startWrangler(mode, { port, env = {} } = {}) {
+export async function startWrangler(mode, { port, env = {}, state } = {}) {
   port ??= await getFreePort();
   const dir = mkdtempSync(join(tmpdir(), 'wrangler-test-'));
   writeConfigs(dir, env);
@@ -56,7 +57,7 @@ export async function startWrangler(mode, { port, env = {} } = {}) {
     dev: ['dev', '-c', config],
     pages: ['pages', 'dev', '--cwd', join(dir, 'pages'), '-c', 'wrangler.jsonc', '-c', config],
   }[mode] ?? mode;
-  const args = [...command, '--port', port, '--inspector-port', 0, '--persist-to', join(dir, 'state')];
+  const args = [...command, '--port', port, '--inspector-port', 0, '--persist-to', state ?? join(dir, 'state')];
   const child = spawn(join(ROOT, 'node_modules/.bin/wrangler'), args, {
     cwd: dir, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
   });

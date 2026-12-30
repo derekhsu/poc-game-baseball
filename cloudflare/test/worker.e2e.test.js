@@ -3,6 +3,9 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { startWrangler } from './helpers/wrangler.js';
 
 const KEY = 'local-test-key';
@@ -293,5 +296,87 @@ describe('Cloudflare 本機模擬', { timeout: 60000 }, () => {
     assert.match((await fetch(`http://127.0.0.1:${port}${script}`)).headers.get('cache-control'), /max-age=0, must-revalidate/);
     assert.match((await fetch(`http://127.0.0.1:${port}/models/idle.fbx`)).headers.get('cache-control'), /max-age=0/);
     assert.equal((await fetch(`http://127.0.0.1:${port}/nope`)).status, 404);
+  });
+});
+
+describe('每日用量保護', { timeout: 60000 }, () => {
+  // 一天 10 次：兩條連線是 40%，第五條超過 90%
+  const env = { DAILY_REQUEST_LIMIT: 10 };
+  const state = mkdtempSync(join(tmpdir(), 'wrangler-state-'));
+  after(() => rmSync(state, { recursive: true, force: true, maxRetries: 5 }));
+
+  /** 連一次，回傳第一個結果：收到心跳是 null，被拒絕是關閉原因 */
+  const tryConnect = (port) => new Promise((resolve) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+    ws.onmessage = () => resolve({ ws, reason: null });
+    ws.onclose = ({ reason }) => resolve({ ws, reason });
+  });
+  const close = (ws) => new Promise((resolve) => {
+    if (ws.readyState === WebSocket.CLOSED) return resolve();
+    ws.addEventListener('close', () => resolve());
+    ws.close();
+  });
+
+  it('超過上限拒絕連線；重新啟動後用量不歸零', async () => {
+    const first = await startWrangler('dev', { env, state });
+    try {
+      const reasons = [];
+      for (let i = 0; i < 4; i += 1) {
+        const { ws, reason } = await tryConnect(first.port);
+        reasons.push(reason);
+        await close(ws); // 沒有人連著時存檔
+      }
+      assert.deepEqual(reasons, [null, null, null, null]);
+    } finally {
+      await first.stop();
+    }
+
+    const second = await startWrangler('dev', { env, state });
+    try {
+      assert.equal((await tryConnect(second.port)).reason, 'daily_limit');
+      assert.doesNotMatch(second.output(), /用量(讀取|寫入)失敗/);
+    } finally {
+      await second.stop();
+    }
+  });
+});
+
+describe('同一位址的上限', { timeout: 60000 }, () => {
+  let server;
+  const sockets = [];
+  before(async () => { server = await startWrangler('dev', { env: { MAX_CONNECTIONS_PER_ADDRESS: 2 } }); });
+  after(async () => {
+    for (const ws of sockets) ws.close();
+    await server.stop();
+  });
+
+  /** 回傳第一個結果：收到心跳是 null，被拒絕是關閉原因 */
+  const tryConnect = (address, extra = {}) => new Promise((resolve) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${server.port}/ws`, { headers: { 'CF-Connecting-IP': address, ...extra } });
+    sockets.push(ws);
+    ws.onmessage = () => resolve({ ws, reason: null });
+    ws.onclose = ({ code, reason }) => resolve({ ws, code, reason });
+  });
+
+  it('IPv6 同一個 /64 算同一個來源；外來的內部標頭不算數；離線後數字減回來', async () => {
+    const first = await tryConnect('2001:db8::1');
+    assert.equal(first.reason, null);
+    assert.equal((await tryConnect('2001:db8::2', { 'X-BB-Address': 'somewhere-else' })).reason, null);
+    const third = await tryConnect('2001:db8::3', { 'X-BB-Address': 'another' });
+    assert.deepEqual([third.code, third.reason], [4006, 'too_many_connections']);
+    assert.equal((await tryConnect('2001:db8:0:1::1')).reason, null);
+    assert.equal((await tryConnect('198.51.100.1', { 'X-BB-Address': '2001:db8:0:0' })).reason, null);
+
+    await new Promise((resolve) => {
+      first.ws.addEventListener('close', resolve);
+      first.ws.close();
+    });
+    // 伺服器收到關閉訊號比這一端晚一點
+    let reason = 'too_many_connections';
+    for (let i = 0; i < 20 && reason; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      reason = (await tryConnect('2001:db8::4')).reason;
+    }
+    assert.equal(reason, null);
   });
 });

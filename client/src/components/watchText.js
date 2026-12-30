@@ -1,5 +1,7 @@
 // client/src/components/watchText.js
 // 觀戰頁面的狀態 → 說明（純函式）。結束的代碼來自伺服器的 spectate:error 與 spectate:ended。
+import { getReopenText } from './queueText.js';
+
 const ONGOING_TEXT = {
   entering: '正在進入比賽...',
   reconnecting: '連線中斷，正在重新連線...',
@@ -20,5 +22,6 @@ export function isWatchOver(status) {
 }
 
 export function getWatchText(status) {
+  if (status === 'daily_limit') return getReopenText(new Date());
   return ONGOING_TEXT[status] ?? OVER_TEXT[status] ?? '無法進入比賽，請再試一次';
 }

@@ -18,6 +18,7 @@ import PitchingUI from '../pitcher/PitchingUI';
 import BattingUI from '../batter/BattingUI';
 import ScoreBoard from './ScoreBoard';
 import ResultBanner from './ResultBanner';
+import ClosingNotice from './ClosingNotice';
 import SpectatorBar from './SpectatorBar';
 import SpectatorCount from './SpectatorCount';
 
@@ -99,6 +100,8 @@ export default function Game() {
       {/* HTML overlays */}
       <ScoreBoard />
       <ResultBanner />
+      {/* 記分板正下方，在好球帶與面板之上 */}
+      <ClosingNotice style={{ position: 'absolute', top: 84, left: '50%', transform: 'translateX(-50%)', margin: 0, zIndex: 25 }} />
       {role === 'pitcher' && <PitchingUI />}
       {role === 'batter' && <BattingUI />}
       <SpectatorCount style={{ position: 'absolute', top: 16, left: 16, zIndex: 10 }} />

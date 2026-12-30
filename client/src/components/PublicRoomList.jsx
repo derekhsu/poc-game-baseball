@@ -12,6 +12,7 @@ const TICK_MS = 10000; // 等待時間只顯示到分鐘
 export default function PublicRoomList() {
   const rooms = useGameStore((state) => state.publicRooms);
   const isRequesting = useGameStore((state) => state.isRequestingRoom);
+  const isQueued = useGameStore((state) => Boolean(state.queue));
   const [heldRows, setHeldRows] = useState(null); // 游標在列表內時，進來那一刻的各列；不在時為 null
   const [now, setNow] = useState(() => performance.now());
 
@@ -42,7 +43,12 @@ export default function PublicRoomList() {
   // 觀戰與打開觀戰連結完全相同
   const handleClick = ({ listId, watchId }) => {
     if (listId) requestRoom('room:join_public', { listId });
-    else window.location.href = `/?watch=${encodeURIComponent(watchId)}`;
+    else {
+      // 排隊中開新分頁：離開這一頁會失去順位
+      const url = `/?watch=${encodeURIComponent(watchId)}`;
+      if (isQueued) window.open(url, '_blank', 'noopener');
+      else window.location.href = url;
+    }
   };
 
   return (

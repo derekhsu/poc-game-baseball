@@ -5,9 +5,11 @@ import { readConfig } from '../../server/config.js';
 import { createGameServer } from '../../server/gameServer.js';
 import { createLimitedLog } from '../../server/limitedLog.js';
 import { createAccountsDb } from './accountsDb.js';
+import { addressKey } from './address.js';
 import { accountTag, readAuthConfig } from './auth.js';
 import { handleAuth, readSession } from './authRoutes.js';
 import { createSwingLogDb } from './swingLogDb.js';
+import { createUsageDb } from './usageDb.js';
 
 const SOCKET_PATH = '/ws';
 const EXPORT_PATH = '/swings';
@@ -16,6 +18,7 @@ const AUTH_PATH = '/auth/';
 const LOGIN_HEADER = 'X-BB-Login'; // 這個網址可以登入
 const ACCOUNT_HEADER = 'X-BB-Account'; // 驗過 cookie 的帳號編號
 const TAG_HEADER = 'X-BB-Account-Tag'; // 刪除帳號時比對用的代碼，見 auth.js
+const ADDRESS_HEADER = 'X-BB-Address'; // 同一來源的計數鍵，見 address.js
 // 房間在記憶體裡，所有玩家必須連到同一個物件，名稱不可改成依房間或玩家而不同。
 // 只用一個也才不會超過免費額度：整天不停約 11,000 GB-s，每天的額度是 13,000 GB-s
 const GAME_NAME = 'main';
@@ -34,6 +37,7 @@ export class GameObject extends DurableObject {
       onRename: this.accounts.rename,
       onResult: this.accounts.record,
       getProfile: this.accounts.profile,
+      usageStore: createUsageDb({ sql: ctx.storage.sql }),
       log,
     });
   }
@@ -71,7 +75,7 @@ export class GameObject extends DurableObject {
       server.close(); // 回覆關閉訊號；已經關閉時沒有作用
     });
     server.addEventListener('error', (event) => this.game.fail(server, event.error));
-    this.game.accept(server, this.accountOf(request));
+    this.game.accept(server, this.accountOf(request), request.headers.get(ADDRESS_HEADER) ?? undefined);
     return new Response(null, { status: 101, webSocket: client });
   }
 }
@@ -95,6 +99,9 @@ async function identify(request, auth) {
   headers.delete(LOGIN_HEADER);
   headers.delete(ACCOUNT_HEADER);
   headers.delete(TAG_HEADER);
+  headers.delete(ADDRESS_HEADER);
+  const address = addressKey(headers.get('CF-Connecting-IP'));
+  if (address) headers.set(ADDRESS_HEADER, address);
   if (auth) {
     const origin = headers.get('Origin');
     const { origin: self } = new URL(request.url);

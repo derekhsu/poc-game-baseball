@@ -1,7 +1,7 @@
 // 連線管理：中斷的通知、舊連線與主動關閉的分辨、自動重試的間隔，用假的 WebSocket 與模擬計時器測試。
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { FULL_RETRY_MS, LOST_TICKS, PROBE_TICKS, RETRY_DELAYS_MS, WATCH_MS, createConnection } from '../src/connection.js';
+import { LOST_TICKS, PROBE_TICKS, RETRY_DELAYS_MS, WATCH_MS, createConnection } from '../src/connection.js';
 
 const HEARTBEAT = '{"type":"heartbeat"}';
 
@@ -56,25 +56,17 @@ describe('連線管理', () => {
     assert.equal(count('onLost'), 1); // 重試失敗不再通知
   });
 
-  it('伺服器滿員時每分鐘才重試一次；使用者可以立刻重試，其他原因維持原本的間隔', () => {
-    const { connection, sockets, events, count, drop } = setup();
+  it('使用者可以立刻重試；網路中斷維持原本的間隔', () => {
+    const { connection, sockets, count, drop } = setup();
     connection.connect();
-    for (let i = 0; i < 3; i += 1) {
-      sockets[i].readyState = 1; // 先接受再關閉，不算連上
-      drop(sockets[i], 'server_full');
-      mock.timers.tick(FULL_RETRY_MS - 1);
-      assert.equal(sockets.length, i + 1);
-      mock.timers.tick(1);
-      assert.equal(sockets.length, i + 2);
-    }
-    assert.equal(events.at(-1), 'offline:server_full');
+    sockets[0].readyState = 1; // 先接受再關閉，不算連上
+    drop(sockets[0], 'server_full'); // 間隔見 retry.test.js
     assert.equal(count('onOpen') + count('onLost'), 0);
-    drop(sockets[3], 'server_full');
     connection.retryNow();
-    assert.equal(sockets.length, 5);
-    drop(sockets[4]);
+    assert.equal(sockets.length, 2);
+    drop(sockets[1]);
     mock.timers.tick(RETRY_DELAYS_MS[0]);
-    assert.equal(sockets.length, 6);
+    assert.equal(sockets.length, 3);
   });
 
   it('第一則訊息交給 onOpen：帳號要在送出任何訊息之前套用', () => {
