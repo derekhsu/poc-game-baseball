@@ -3,6 +3,7 @@ import { requestRematch } from '../socket';
 import { useGameStore } from '../store/useGameStore';
 import { TEAM_NAMES, getMatchResult, getMyScore, getOpponentScore, getOpponentSeat } from '../store/scoreSelectors';
 import VerifiedBadge from './VerifiedBadge';
+import Chat from './Chat';
 import { getOpponentName, getTeamName } from './playerNames';
 import { getRematchView } from './rematchView';
 
@@ -32,6 +33,8 @@ export default function GameOver() {
       <p role="status" data-testid="rematch-status" style={status}>{message}</p>
       <button type="button" onClick={requestRematch} disabled={!canRematch} style={canRematch ? btn : { ...btn, opacity: 0.4, cursor: 'not-allowed' }}>再來一局</button>
       <button type="button" onClick={() => { window.location.href = '/'; }} style={{ ...btn, background: '#444', marginTop: 10 }}>回首頁</button>
+      {/* 絕對定位，不推動中間的內容與按鈕；放在說明那一行下面、按鈕左側 */}
+      <Chat side="result" />
     </div>
   );
 }

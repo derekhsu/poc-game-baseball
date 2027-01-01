@@ -28,6 +28,12 @@ describe('結果停留', () => {
   beforeEach(() => mock.timers.enable({ apis: ['setTimeout'] }));
   afterEach(() => mock.timers.reset());
 
+  it('聊天訊息不排隊，前面已經有訊息在等也立刻處理', () => {
+    const { events, receive } = setup();
+    receive(RESULT, SWITCH, { type: 'chat:message' }, { type: 'chat:rejected' });
+    assert.deepEqual(events, ['hit:result', 'chat:message', 'chat:rejected']);
+  });
+
   it('沒有停留時，所有訊息立刻處理', () => {
     const { events, receive } = setup();
     receive(PITCH, SWITCH, OVER, COUNT);

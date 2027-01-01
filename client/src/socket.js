@@ -1,5 +1,7 @@
 // client/src/socket.js
 import { useGameStore } from './store/useGameStore';
+import { useChatStore } from './store/useChatStore';
+import { canChat } from './chat';
 import { createConnection } from './connection';
 import { createResultHold, getHoldTimes } from './resultHold';
 import { createRematch } from './rematch';
@@ -55,6 +57,7 @@ const watching = watchId && createWatching({
   send,
   closeConnection: connection.close,
   cancelResultHold,
+  clearChat,
 });
 watching?.start();
 
@@ -125,6 +128,7 @@ function handleConnectionLost(reason) {
     return;
   }
   const store = useGameStore.getState();
+  clearChat(); // 結束畫面斷線時保留結果，但房間已經不在
   if (reason === 'too_many_messages') store.setLobbyError(reason);
   if (store.gamePhase === 'game_over') {
     if (reason === 'daily_limit') store.setRematchUnavailable(reason);
@@ -150,6 +154,7 @@ function returnToLobby() {
   titleNotice.clear();
   rematch.reset();
   cancelResultHold();
+  clearChat();
   store.resetMatch();
   store.setRoom(null, null);
   store.setSeat(null);
@@ -160,6 +165,11 @@ function returnToLobby() {
 function cancelResultHold() {
   resultHold.cancel();
   useGameStore.getState().clearResult();
+}
+
+// 函式宣告會提升：watching 在上面就要用到
+function clearChat() {
+  useChatStore.getState().clear();
 }
 
 function joinFromShareLink() {
@@ -213,9 +223,13 @@ export function send(type, payload = {}) {
   connection.send({ type, ...payload });
 }
 
+/** 聊天輸入中按 Enter */
+export const sendChat = () => useChatStore.getState().submit(send, canChat(useGameStore.getState()));
+
 /** 送出建立或加入房間。收到回應或斷線之前，大廳的按鈕都停用 */
 export function requestRoom(type, payload) {
   nickname.commit(); // 還沒確定的名字要先送到
+  clearChat(); // 要進新的房間了
   useGameStore.getState().startRoomRequest();
   send(type, payload);
 }
@@ -259,6 +273,7 @@ function handleServerMessage(msg) {
       store.setLobbyError(`closed_${msg.reason}`);
       break;
     case 'room:created':
+      clearChat();
       store.endRoomRequest();
       store.setQueue(null);
       store.setClosing(null); // 換房：原本的預告還有效的話，伺服器接著重送
@@ -274,6 +289,7 @@ function handleServerMessage(msg) {
       titleNotice.clear();
       rematch.reset();
       cancelResultHold();
+      clearChat(); // 對手換人
       store.resetMatch(); // 剛好投出的那一球也一起清掉，伺服器不會回應它
       store.setRoom(store.roomId, msg.role);
       store.setSeat(msg.seat);
@@ -378,6 +394,12 @@ function handleServerMessage(msg) {
     case 'room:rematch':
       rematch.reply(msg);
       break;
+    case 'chat:message':
+      useChatStore.getState().receive(msg, performance.now());
+      break;
+    case 'chat:rejected':
+      useChatStore.getState().reject(msg.reason);
+      break;
     case 'account:profile':
       profile.reply(msg);
       break;
@@ -391,6 +413,7 @@ function handleServerMessage(msg) {
         break;
       }
       cancelResultHold(); // 要在 alert 之前：提示關閉後，到期的計時器會先執行
+      clearChat();
       alert('對手已斷線');
       store.setSpectating(null); // 屬於已刪除的房間
       store.setIsPublic(false);

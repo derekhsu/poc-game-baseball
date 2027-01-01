@@ -32,8 +32,9 @@ export function getNextRole(role) {
  * @param {(type: string, payload: object) => void} options.send
  * @param {() => void} options.closeConnection 主動關閉，不重試：結束後不可繼續佔用連線名額
  * @param {() => void} options.cancelResultHold 丟掉停留與排隊的訊息
+ * @param {() => void} [options.clearChat] 換了對手、斷線或結束時清掉對話
  */
-export function createWatching({ watchId, getStore, send, closeConnection, cancelResultHold }) {
+export function createWatching({ watchId, getStore, send, closeConnection, cancelResultHold, clearChat = () => {} }) {
   let replyTimer = null;
   let hiddenAt = null;
   let isClosed = false; // 已經結束並關閉連線
@@ -42,6 +43,7 @@ export function createWatching({ watchId, getStore, send, closeConnection, cance
   const show = (status) => {
     clearTimeout(replyTimer);
     cancelResultHold();
+    if (status !== 'playing') clearChat(); // 比賽中的重新同步要留著對話
     getStore().resetMatch();
     getStore().setWatchStatus(status);
     getStore().setGamePhase('watching');

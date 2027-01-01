@@ -4,11 +4,14 @@ export const MAX_NAME_LENGTH = 12; // 以碼位計
 export const NAME_KEY = 'baseball:nickname';
 export const ASKED_KEY = 'baseball:nicknameAsked'; // 從邀請連結進來時問過了
 
-// 與 server/nickname.js 的 cleanName 相同（測試比對），要一起改；以伺服器的結果為準
+// 與 server/nickname.js 的 cleanText、cleanName 相同（測試比對），要一起改；以伺服器的結果為準
 const INVISIBLE = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}\u2800]/gu;
 
-/** @returns {string | null} 整理後的名字；沒有名字時為 null */
-export function cleanName(value) {
+/**
+ * 別人看得到的文字的整理；暱稱與聊天共用。
+ * @returns {string | null} 整理後的文字，最多 maxLength 個碼位；沒有內容時為 null
+ */
+export function cleanText(value, maxLength) {
   if (typeof value !== 'string') return null;
   const text = value
     .normalize('NFC')
@@ -16,8 +19,11 @@ export function cleanName(value) {
     .replace(/(\p{M}{2})\p{M}+/gu, '$1')
     .replace(/\s+/g, ' ')
     .trim();
-  return [...text].slice(0, MAX_NAME_LENGTH).join('').trimEnd() || null;
+  return [...text].slice(0, maxLength).join('').trimEnd() || null;
 }
+
+/** @returns {string | null} 整理後的名字；沒有名字時為 null */
+export const cleanName = (value) => cleanText(value, MAX_NAME_LENGTH);
 
 /** 伺服器訊息的 names → { host, guest }。舊版伺服器沒有這個欄位，缺少的都當作沒有名字 */
 export function readNames(names) {

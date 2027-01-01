@@ -17,6 +17,7 @@ function setup() {
     send: (type, payload) => calls.push([type, payload]),
     closeConnection: () => calls.push('close'),
     cancelResultHold: () => { calls.push('cancelHold'); get().clearResult(); },
+    clearChat: () => calls.push('clearChat'),
   });
   const count = (name) => calls.filter((call) => call === name || call[0] === name).length;
   watching.start();
@@ -172,4 +173,18 @@ it('每種狀態都有說明；只有進行中的狀態不算結束', () => {
   }
   assert.equal(isWatchOver('unknown_code'), true); // 伺服器新增的代碼也要能離開
   assert.ok(getWatchText('unknown_code'));
+
+  it('快照仍在比賽中時保留對話；回到等待、重新連線與結束時清掉', () => {
+    const { watching, count } = setup();
+    watching.handle(SNAPSHOT);
+    watching.handle(SNAPSHOT); // 分頁回到前景的重新同步
+    assert.equal(count('clearChat'), 0);
+    watching.handle({ ...SNAPSHOT, state: 'waiting' }); // 對手換人
+    assert.equal(count('clearChat'), 1);
+    watching.handle(SNAPSHOT);
+    watching.lost('');
+    assert.equal(count('clearChat'), 2);
+    watching.handle({ type: 'spectate:ended', reason: 'player_left' });
+    assert.equal(count('clearChat'), 3);
+  });
 });

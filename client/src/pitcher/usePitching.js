@@ -4,6 +4,7 @@ import { send } from '../socket';
 import { useGameStore } from '../store/useGameStore';
 import { pickTarget } from '../scene/pitcherView';
 import { getPitchTypeByKey } from './pitchMenu';
+import { isChatTarget, isTypingTarget } from '../chat';
 
 const LEFT_BUTTON = 0;
 
@@ -142,6 +143,7 @@ export function usePitching() {
       if (phaseRef.current === 'select_zone') aimAt(lastCursor.current);
     };
     const onMouseDown = (e) => {
+      if (isChatTarget(e.target)) return; // 點聊天介面不選落點
       lastCursor.current = { x: e.clientX, y: e.clientY }; // 還不能選落點時的點擊也記下位置，開放後虛影才會出現在那裡
       if (e.button !== LEFT_BUTTON || phaseRef.current !== 'select_zone' || e.timeStamp < acceptFrom.current) return;
       e.preventDefault(); // 避免選取或拖曳畫面上的文字
@@ -152,6 +154,7 @@ export function usePitching() {
       else setPhase('select_type');
     };
     const onKeyDown = (e) => {
+      if (isTypingTarget(e.target)) return; // 1–8 與 Esc 屬於輸入框
       if (e.key === 'Escape') reselect();
       const type = getPitchTypeByKey(e);
       if (type) selectType(type); // 選落點與結果停留時 selectType 不會有作用

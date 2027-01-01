@@ -17,6 +17,7 @@ cd cloudflare && npm run dev     # http://localhost:8293，最接近線上版，
 | `node playtest/match.mjs` | 兩位玩家打完一場：逐球比對結果、揮棒位置、計數與記分板，每球回應一次，最多一顆球 | 約 2 分半 |
 | `node playtest/match.mjs --spectators 2` | 同上，加兩位觀眾，並檢查不洩漏代碼 | 約 2 分半 |
 | `node playtest/match.mjs --names` | 兩位玩家取 12 個全形字的暱稱打完一場，檢查各端與結束畫面（可加 `--spectators 2`） | 約 2 分半 |
+| `node playtest/chat.mjs` | 比賽中的聊天：三方互傳、打字不影響投打與站位、滑鼠照常投打、球場鏡頭淡化、換邊時輸入不中斷與不吃點擊、洗版被拒、打完後觀眾送出的提示、隱藏開關、再來一局保留與換對手清空，以及 800x600、700x1000、720x850 最長內容時聊天不蓋到畫面上的其他東西。組字用合成事件，不等於真的輸入法 | 約 1 分 25 秒 |
 | `node playtest/names.mjs` | 暱稱欄位、邀請連結的小畫面、記分板、房間列表、同名與看不見的字元。測試對象不可有其他公開房間 | 約 40 秒 |
 | `node playtest/layout.mjs --size 1024x600` | 面板、大字、人數、記分板與好球框有沒有互相遮住（`--names` 用最長的暱稱） | 約 40 秒 |
 | `node playtest/rooms.mjs` | 首頁的公開房間、更新時不會按到別間、房主在背景時的標題提醒；要開超過 20 間房間，伺服器要調高名額（`npm run dev -- --var MAX_ROOMS:100`）；`--part basic`、`update`、`title` 可分開跑。測試對象不可有其他公開房間 | 約 1 分半 |
@@ -66,6 +67,7 @@ await K.run(async () => {
 
 常用的查詢：
 
+- `K.say(page, 文字)`、`K.openChat(page)`、`K.chatLines(page)`：聊天。`page.tap` 只帶 `code`，要打得出字或按得下按鈕時用 `page.stroke(code)`。
 - `page.received(類型)`、`page.sent(類型)`：收到與送出的訊息，`t` 是時間。檢查「每球只回應一次」時，等大字消失後再等一下才數 `swing:attempt` 與 `pitch:no_swing`，才抓得到晚到的重複回應。
 - `page.count(類型)` 是總數；`page.waitCount(類型, before)` 等到總數超過 `before`。
 - `K.waitIncoming(打者, since)`：這一球離手與抵達的時刻，要自己安排按住與放開時使用。

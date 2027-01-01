@@ -14,7 +14,7 @@ server/                 遊戲伺服器（CommonJS）；除了 index.js 與 swin
   gameServer.js         組成一個遊戲伺服器（連線、訊息、心跳、揮棒紀錄），不碰網路
   connections.js        每條連線的管理：心跳、人數與訊息頻率上限、壞掉的輸入、關閉的原因
   config.js             所有上限與間隔的預設值，可用環境變數覆寫
-  nickname.js           純函式：暱稱的整理（cleanName）；連線的身分（帳號編號、名字、是否登入）只在這裡設定
+  nickname.js           純函式：暱稱的整理（cleanName；與聊天共用 cleanText）；連線的身分（帳號編號、名字、是否登入）只在這裡設定
   rateLimit.js、limitedLog.js  訊息頻率限制；限量的錯誤紀錄
   swingRecord.js        純函式：把一球整理成一筆匿名的揮棒紀錄
   swingLogFile.js       把揮棒紀錄附加到檔案（只有 Node.js 伺服器使用）
@@ -24,6 +24,7 @@ server/                 遊戲伺服器（CommonJS）；除了 index.js 與 swin
   publicRooms.js        公開房間的開關、首頁列表的內容與推送
   matchQueue.js         比賽名額與排隊
   roomLimits.js         等對手太久與比賽沒有進展的房間，預告後關閉
+  chat.js               比賽中的文字聊天：身分、頻率限制與轉送（不儲存）
   dailyUsage.js         每日請求用量的估算與兩段保護
   safeSend.js           送出訊息；失敗時不丟例外，改為要求關閉那條連線
   gameEngine.js         純函式：initialCount（初始計數）、isValidPitch（投球檢查）、resolveAtBat（判定）、applyResult（計數）、determineWinner（勝負）
@@ -63,6 +64,9 @@ client/                 Vite + React 19（ESM）
   src/components/HowToPlay.jsx  首頁的「怎麼玩」：按下才載入 YouTube 播放器的彈出視窗
   src/components/AccountCorner.jsx、ProfilePage.jsx、VerifiedBadge.jsx  右上角的登入按鈕、個人頁面、藍色勾勾
   src/components/useClickGuard.js  畫面剛出現時，危險按鈕先不能按
+  src/components/Chat.jsx  比賽、觀戰與結果畫面的聊天
+  src/chat.js           純函式：聊天的文字整理、可不可以送、顯示哪幾則、稱呼、按鍵屬於誰
+  src/store/useChatStore.js  對話、草稿與隱藏開關（刻意不在 useGameStore）
   src/components/profileText.js 純函式：勝率、日期、勝敗與對手的顯示文字
   src/components/playerNames.js 純函式：暱稱 → 「對手」與隊伍的稱呼
   src/components/watchText.js   純函式：觀戰頁面的狀態與結束原因 → 中文說明
@@ -164,6 +168,9 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 | C→S | `player:set_name` | `name`（不在房間也沒在觀戰時才有效，沒有回覆） |
 | C→S | `account:profile` | —（要自己的個人頁面；訪客送出時忽略） |
 | S→C | `account:profile` | `since`, `wins`, `losses`, `draws`, `runsFor`, `runsAgainst`, `recent`（`[{ day, score, opponentScore, opponent }]`，已刪除的 `opponent` 為 `null`，沒取暱稱的另有 `unnamed: true`）；只回給本人 |
+| C→S | `chat:send` | `text`（見「聊天」） |
+| S→C | `chat:message` | `from`（`host` / `guest` / `spectator`）, `name`（沒有為 `null`）, `verified`（登入者才有）, `text`；送出的人另有 `you: true`。先送玩家再送觀戰者；`game_over` 後只送玩家 |
+| S→C | `chat:rejected` | `reason`：`too_fast` / `ended`（觀戰者在 `game_over` 送出）；只回給送出的人 |
 | C→S | `room:create` | `queue`：`true` 表示沒有名額時排隊；舊版網頁不帶，照舊回 `room_limit` |
 | C→S | `room:leave_queue` | —（取消排隊） |
 | C→S | `room:join` | `roomId` |
@@ -201,7 +208,7 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 | S→C | `game:over` | `winner`（`host` / `guest` / `draw`）, `score`（`{ host, guest }`） |
 | S→C | `opponent:disconnected` | `finished`（打完後才離開時為 `true`，其餘沒有這個欄位） |
 
-觀戰者另外會收到 `hit:result`、`count:update`、`inning:switch` 與 `game:over`，內容與玩家相同；不會收到 `game:ready`、`room:loading` 與 `opponent:disconnected`。
+觀戰者另外會收到 `chat:message`、`hit:result`、`count:update`、`inning:switch` 與 `game:over`，內容與玩家相同（`game_over` 後不再收到 `chat:message`）；不會收到 `game:ready`、`room:loading` 與 `opponent:disconnected`。
 
 帶 `names` 的訊息（`room:loading`、`game:ready`、`spectate:state`、`room:list` 的比賽中各列）在至少一人登入時另有 `verified`（`{ host, guest }`）；`room:list` 等待中的房主登入時有 `verified: true`。缺少時都當作沒有登入。
 
@@ -300,6 +307,10 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 - **已知限制：部署前就開著的舊網頁當房主時，不認得 `room:waiting`**，加入的人在第一球前離開後會停在比賽畫面，重新整理可回首頁（只在部署後的短時間內發生，不為此保留舊路徑）。
 - **新的一場從 `resetMatch` 開始。** 斷線或打完後可以不重新整理就再開一場，所以收到 `game:ready` 時由 store 的 `resetMatch` 清掉上一場的狀態；store 新增與單場比賽有關的欄位時，要一併加進 `resetMatch`（QA S1-4，已修復）。
 - `client/README.md`、`client/src/index.css`、`client/src/App.css` 與 `client/src/assets/` 都是 Vite 範本留下的檔案，程式沒有引用；實際樣式寫在各元件的 inline style 與 `client/index.html`。
+- **聊天只轉送**（`server/chat.js`，規格 `docs/plans/2026-12-31-match-chat-design.md`）。內容不可存在房間或連線上，也不可寫進任何紀錄與錯誤文字；身分與名字只取自連線。只在 `pitcher_turn`、`ball_in_flight`、`game_over` 接受（打完後玩家的話只送兩位玩家；觀戰者送的回 `ended`，不扣額度），不更新 `progressAt`。超過頻率只回 `chat:rejected`，不可關閉連線；額度跟著連線與身分，建立後不重設。用戶端送出前先截成 60 個字，太長的訊息會超過單則上限而被關線。文字整理是 `cleanText`，暱稱與聊天共用，兩端各一份（測試比對）。
+- **對話是「單場狀態放進 `resetMatch`」的例外**：`useChatStore` 不在 `useGameStore` 裡，再來一局要保留。改由 `socket.js` 的 `clearChat`（離開或進入新房間、`room:waiting`、對手離開、斷線、上一頁還原）與 `watching.js` 清空；新增離開比賽的途徑時要一起呼叫。草稿與展開狀態也在 store，元件重新掛載（打完、換畫面）不會丟。`chat:message` 不可加進 `resultHold.js` 的排隊清單。
+- **遊戲的 window 監聽要先讓聊天**：鍵盤用 `isTypingTarget(e.target)`、按下滑鼠用 `isChatTarget(e.target)` 排除；放開鍵與放開滑鼠一律照收，否則會卡在按住。新增遊戲按鍵或滑鼠操作時要照做。組字中的 Enter 與 Esc（`isComposing` 或 `keyCode === 229`）不處理。滑鼠點過的按鈕留著焦點時 Enter 仍開啟聊天，只有 Tab 移過去的照原本行為；不可改用 `:focus-visible` 判斷，按下鍵盤後它會改變。
+- **聊天的位置跟著鏡頭**：打者鏡頭放右側、投手鏡頭放左側。寬度與位置在 `chat.js` 的 `CHAT_PLACES`，以 `50vw` 減視窗高度的比例換算：打者鏡頭收到 `batterView.js` 的 `PITCHER_REACH_RIGHT`（整個投球動作中左手最遠處，測試比對，換投球動畫要重新量），結果畫面放在說明那一行下面、收到按鈕左緣。玩家與觀戰者的訊息各自最多留 50 則（`trimMessages`）。換邊只改樣式，不可重新掛載（焦點與組字會中斷）。整塊不攔滑鼠，只有「💬」與展開的面板可以點，而且出現或換邊後要等滑鼠移動才能點，游標下剛好出現時那一下照常投打。球場鏡頭時收起的訊息淡到 0.2。
 - **名額是推算的，不另外計數**（`matchQueue.js`）：`state !== 'game_over'` 的房間數加上已輪到、還沒按「開始」的連線，上限 `MAX_ROOMS`。分配只在 `gameServer.js` 的 `update`（每則訊息、連線加入與離開、心跳之後）做，不在各個釋出名額的地方通知，也不另設計時器。加入別人的房間永遠不必排隊。
 - **換房不必排隊的條件是原本的房間占著名額而且離開就刪除**；需要排隊而人在房間或觀戰中時回 `room_limit`、保持原狀。隊伍裡只有首頁的連線與雙方都按了「再來一局」的房間。`room:leave_queue` 只對連線有效。
 - **輪到後的逾時只在心跳收回**，而且多等 `OFFER_GRACE_MS`，不可比畫面的倒數早。收回前送來的 `room:create` 一律算數；用戶端倒數到 0 只等 `room:queue_left`，不自己離隊。
@@ -319,4 +330,4 @@ node playtest/match.mjs         # 兩位玩家以真實滑鼠打完一場，約 
 - 專案 agent 可以由主對話指派，也可以自己開一個分頁：`claude --agent playtester --effort medium`（`game-dev` 相同）。開成分頁時要加 `--effort`，個人設定中該模型的 effort 會蓋過 agent 檔案裡的值。
 - 以 Conductor track 進行的工作依 `conductor/workflow.md` 執行（先寫測試、逐項任務 commit）；變更技術棧前先更新 `conductor/tech-stack.md`。
 - commit 標題用 Conventional Commits 的英文 type，說明用繁體中文，例如 `fix(client): 判定結束後重設投球面板`。
-- 範圍以 `docs/pm/2025-08-19-prd.md` 第 3 節為準：強制登入、自動配對、AI 對手、行動裝置最佳化都不做。觀戰是後來加入的；公開房間列表與玩家身分（暱稱、選用的登入、戰績與排行榜、打擊分析）同意在 MVP 之後分階段加入。玩家身分的規格在 `docs/plans/2026-12-28-player-identity-design.md` 與 `2026-12-29-google-login-design.md`，目前做到暱稱、Google 登入與戰績，排行榜與打擊分析還沒做。
+- 範圍以 `docs/pm/2025-08-19-prd.md` 第 3 節為準：強制登入、自動配對、AI 對手、行動裝置最佳化都不做。觀戰與比賽中的文字聊天是後來加入的（大廳聊天、私訊與紀錄不做）；公開房間列表與玩家身分（暱稱、選用的登入、戰績與排行榜、打擊分析）同意在 MVP 之後分階段加入。玩家身分的規格在 `docs/plans/2026-12-28-player-identity-design.md` 與 `2026-12-29-google-login-design.md`，目前做到暱稱、Google 登入與戰績，排行榜與打擊分析還沒做。

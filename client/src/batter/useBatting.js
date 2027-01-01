@@ -7,6 +7,7 @@ import { getSecondsSinceRelease } from '../scene/pitchTiming';
 import { getHitBox, screenToTarget, targetToScreen } from '../scene/batterView';
 import { canCharge, getChargePower, resolveRelease } from './swingInput';
 import { canMoveStance } from './stanceMove';
+import { isChatTarget } from '../chat';
 
 const LEFT_BUTTON = 0;
 const LEFT_BUTTON_MASK = 1; // MouseEvent.buttons 中代表左鍵的位元
@@ -154,7 +155,8 @@ export function useBatting() {
     };
 
     const onMouseDown = (e) => {
-      if (e.button !== LEFT_BUTTON) return;
+      // 點聊天介面不蓄力，也不可 preventDefault，否則輸入框拿不到焦點。放開事件照常處理，才不會卡在按住
+      if (e.button !== LEFT_BUTTON || isChatTarget(e.target)) return;
       e.preventDefault(); // 避免選取或拖曳畫面上的文字，瀏覽器進入拖曳後就收不到放開
       setCursor({ x: e.clientX, y: e.clientY });
       pressedAt.current = e.timeStamp;
@@ -180,6 +182,7 @@ export function useBatting() {
     // 右鍵選單會吃掉放開事件，所以不讓它出現。Mac 的 Control＋點擊也會走到這裡，
     // 不能確定之後收不收得到放開，直接取消；按住左鍵時多按了右鍵則不影響蓄力
     const onContextMenu = (e) => {
+      if (isChatTarget(e.target)) return; // 輸入框的右鍵選單（貼上）照常
       e.preventDefault();
       if (e.ctrlKey) cancelPress();
     };

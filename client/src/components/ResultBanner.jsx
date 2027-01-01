@@ -23,7 +23,7 @@ export default function ResultBanner() {
         color,
         textShadow: '0 0 24px currentColor, 0 2px 8px #000',
         pointerEvents: 'none',
-        zIndex: 20,
+        zIndex: 23, // 在聊天（22）之上：寬的大字不可被聊天訊息蓋住
         whiteSpace: 'nowrap',
         animation: big ? 'result-flash 0.5s ease-in-out infinite' : 'none',
       }}>

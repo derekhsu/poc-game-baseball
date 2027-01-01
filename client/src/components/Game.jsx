@@ -21,6 +21,7 @@ import ResultBanner from './ResultBanner';
 import ClosingNotice from './ClosingNotice';
 import SpectatorBar from './SpectatorBar';
 import SpectatorCount from './SpectatorCount';
+import Chat from './Chat';
 
 export default function Game() {
   const {
@@ -29,6 +30,8 @@ export default function Game() {
   } = useGameStore();
   const [fieldPlay, setFieldPlay] = useState(null); // 已經切到球場鏡頭的那一次擊球
   const [view, setView] = useState('pitcher'); // 觀戰者選的視角；玩家的視角由角色決定
+
+  const cameraRole = role ?? view; // 目前是哪一個鏡頭（球場鏡頭除外）
 
   // 投來的球：打出去之後計數還在排隊，gameState 仍是 ball_in_flight，要另外排除，否則會同時看到兩顆球
   const showBall = gameState === 'ball_in_flight' && incomingPitch && !activePlay;
@@ -54,7 +57,7 @@ export default function Game() {
     <div id="game-canvas" style={{ width: '100vw', height: '100vh', position: 'relative', background: '#1a1a2e' }}>
       <Canvas shadows>
         <Suspense fallback={null}>
-          {isFieldView ? <FieldCamera activePlay={activePlay} /> : (role ?? view) === 'pitcher' ? <PitcherCamera /> : <BatterCamera />}
+          {isFieldView ? <FieldCamera activePlay={activePlay} /> : cameraRole === 'pitcher' ? <PitcherCamera /> : <BatterCamera />}
           <BaseballField />
           <Outfield seat={pitcherSeat} isFieldView={isFieldView} caughtBy={caughtBy} />
 
@@ -106,6 +109,8 @@ export default function Game() {
       {role === 'batter' && <BattingUI />}
       <SpectatorCount style={{ position: 'absolute', top: 16, left: 16, zIndex: 10 }} />
       {isSpectator && <SpectatorBar view={view} onChangeView={setView} />}
+      {/* 放在最後、不跟著角色重新掛載 */}
+      <Chat side={cameraRole === 'batter' ? 'right' : 'left'} isFieldView={isFieldView} />
     </div>
   );
 }

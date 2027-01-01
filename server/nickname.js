@@ -7,8 +7,11 @@ const MAX_NAME_LENGTH = 12; // 以碼位計
 // 不可改用 \p{C}：它含「尚未指定」的字元，兩端的 Unicode 版本不同時結果會不一樣
 const INVISIBLE = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}\u2800]/gu;
 
-/** @returns {string | null} 整理後的名字；沒有名字時為 null */
-function cleanName(value) {
+/**
+ * 別人輸入的文字只留看得見、不會弄亂版面的部分；暱稱與聊天共用。
+ * @returns {string | null} 整理後的文字，最多 maxLength 個碼位；沒有內容時為 null
+ */
+function cleanText(value, maxLength) {
   if (typeof value !== 'string') return null;
   const text = value
     .normalize('NFC')
@@ -16,8 +19,11 @@ function cleanName(value) {
     .replace(/(\p{M}{2})\p{M}+/gu, '$1') // 組合符號太多會疊出版面
     .replace(/\s+/g, ' ')
     .trim();
-  return [...text].slice(0, MAX_NAME_LENGTH).join('').trimEnd() || null;
+  return [...text].slice(0, maxLength).join('').trimEnd() || null;
 }
+
+/** @returns {string | null} 整理後的名字；沒有名字時為 null */
+const cleanName = (value) => cleanText(value, MAX_NAME_LENGTH);
 
 /**
  * 伺服器只在這裡設定連線的身分。accountId 是登入者的帳號編號，省略時沿用原本的；
@@ -29,4 +35,4 @@ function setIdentity(ws, name, accountId = ws._accountId ?? null) {
   ws._verified = accountId !== null;
 }
 
-module.exports = { MAX_NAME_LENGTH, cleanName, setIdentity };
+module.exports = { MAX_NAME_LENGTH, cleanText, cleanName, setIdentity };

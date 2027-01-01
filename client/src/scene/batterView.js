@@ -14,6 +14,12 @@ export const BATTER_VIEW = {
   fov: 22.5,
 };
 
+/**
+ * 量自 pitcher.fbx：整段投球動作中，打者鏡頭畫面上最右的是跨步後的左手（世界座標）。
+ * 聊天放右側時寬度收到這裡（chat.js 的 CHAT_PLACES.right，測試比對），換投球動畫時要重新量。
+ */
+export const PITCHER_REACH_RIGHT = [0.85, 0.92, -17.62];
+
 const ARRIVAL_PLANE = new THREE.Plane(new THREE.Vector3(0, 0, 1), -STRIKE_ZONE.z);
 
 function createCamera(width, height) {
@@ -32,7 +38,7 @@ function screenToArrivalPlane(camera, { x, y }, { width, height }) {
   return raycaster.ray.intersectPlane(ARRIVAL_PLANE, new THREE.Vector3());
 }
 
-function worldToScreen(camera, point, { width, height }) {
+function projectPoint(camera, point, { width, height }) {
   const ndc = new THREE.Vector3(...point).project(camera);
   return { x: ((ndc.x + 1) / 2) * width, y: ((1 - ndc.y) / 2) * height };
 }
@@ -54,9 +60,14 @@ export function screenToTarget(cursor, size, stance = 0) {
   return Number.isFinite(targetX) && Number.isFinite(targetY) ? clampSwingTarget({ targetX, targetY }, stance) : null;
 }
 
+/** 世界座標在打者鏡頭畫面上的像素座標 */
+export function worldToScreen(point, size) {
+  return projectPoint(createCamera(size.width, size.height), point, size);
+}
+
 /** 球抵達 (targetX, targetY) 時，球心在遊戲畫面上的像素座標 */
 export function targetToScreen(targetX, targetY, size) {
-  return worldToScreen(createCamera(size.width, size.height), getArrivalPoint(targetX, targetY), size);
+  return projectPoint(createCamera(size.width, size.height), getArrivalPoint(targetX, targetY), size);
 }
 
 /**
@@ -72,7 +83,7 @@ export function getHitBox(cursor, size, power) {
   const { hitX, hitY } = getSwingZone(power);
   const reachX = hitX * STRIKE_ZONE.halfWidth;
   const reachY = hitY * STRIKE_ZONE.halfHeight;
-  const toScreen = (x, y) => worldToScreen(camera, [x, y, point.z], size);
+  const toScreen = (x, y) => projectPoint(camera, [x, y, point.z], size);
   return {
     width: toScreen(point.x + reachX, point.y).x - toScreen(point.x - reachX, point.y).x,
     height: toScreen(point.x, point.y - reachY).y - toScreen(point.x, point.y + reachY).y,

@@ -2,6 +2,7 @@
 const { createMatchState, removeGuest, createRoom, getJoinError, joinRoom, findRoomByListId, getRoomByWs, getRooms, removePlayer, deleteRoom, getNames, getVerified, getAccounts, broadcast, sendToSpectators, sendTo } = require('./room');
 const { announceStart, setSpectating, spectate, stopWatching, endSpectating } = require('./spectators');
 const { setIdentity } = require('./nickname');
+const { sendChat } = require('./chat');
 const { setPublic, relist } = require('./publicRooms');
 const { createMatchQueue } = require('./matchQueue');
 const { createRoomLimits } = require('./roomLimits');
@@ -78,6 +79,9 @@ function handleMessage(ws, msg) {
       if (profile) sendTo(ws, 'account:profile', profile);
       break;
     }
+    case 'chat:send':
+      sendChat(ws, msg.text); // 不更新 progressAt：聊天不算比賽有進展
+      break;
     case 'room:create':
       requestCreate(ws, msg.queue === true);
       break;

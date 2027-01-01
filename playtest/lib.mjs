@@ -213,6 +213,17 @@ async function createIsolatedTarget(http) {
   return { id: targetId, webSocketDebuggerUrl: `${http.replace('http', 'ws')}/devtools/page/${targetId}` };
 }
 
+const KEYSTROKES = {
+  Enter: { key: 'Enter', vk: 13, text: '\r' },
+  Escape: { key: 'Escape', vk: 27 },
+  Tab: { key: 'Tab', vk: 9 },
+  ArrowLeft: { key: 'ArrowLeft', vk: 37 },
+  ArrowRight: { key: 'ArrowRight', vk: 39 },
+  KeyA: { key: 'a', vk: 65, text: 'a' },
+  KeyD: { key: 'd', vk: 68, text: 'd' },
+  ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((n) => [`Digit${n}`, { key: String(n), vk: 48 + n, text: String(n) }])),
+};
+
 /** 開一個分頁。before 在載入網頁之前執行，可用來攔截請求；isolated 為 true 時不共用 cookie。 */
 async function openPage(http, out, name, { url, W, H, focus = true, before, isolated = false }) {
   const target = isolated
@@ -280,6 +291,13 @@ async function openPage(http, out, name, { url, W, H, focus = true, before, isol
     async tap(code) {
       await page.key('keyDown', code);
       await page.key('keyUp', code);
+    },
+    /** 像真的鍵盤一樣按一下（帶 key 與字元），輸入框打得出字、按鈕會被按下。code 見 KEYSTROKES */
+    async stroke(code, { hold = false, release = false } = {}) {
+      const { key, vk, text } = KEYSTROKES[code];
+      const event = { key, code, windowsVirtualKeyCode: vk };
+      if (!release) await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...event, ...(text && { text }) });
+      if (!hold) await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...event });
     },
     async click(x, y) {
       await page.mouse('mouseMoved', x, y);
@@ -385,6 +403,27 @@ export async function startProxy(listen, to) {
     },
   };
 }
+
+// ---- 聊天 ----
+
+export const CHAT_INPUT = `document.querySelector('[data-testid="chat-input"]')`;
+
+/** 按 Enter 開啟聊天（已開啟就不按） */
+export async function openChat(page) {
+  if (!(await page.exists('chat-input'))) await page.stroke('Enter');
+  await page.until(`document.activeElement === ${CHAT_INPUT}`);
+}
+
+/** 打字並按 Enter 送出 */
+export async function say(page, text) {
+  await openChat(page);
+  await page.cdp('Input.insertText', { text });
+  await page.stroke('Enter');
+  await page.until(`!${CHAT_INPUT}`);
+}
+
+/** 畫面上看得到的聊天訊息（收起時是最近幾則，展開時是全部） */
+export const chatLines = (page) => page.ev(`[...document.querySelectorAll('[data-testid="chat-message"]')].map((li) => li.textContent)`);
 
 // ---- 遊戲操作 ----
 
